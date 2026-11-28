@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.5
+
+### New Features
+
+- Walk dataclass MRO in docments to inherit base field comments and handle missing dataclass source ([#986](https://github.com/AnswerDotAI/fastcore/issues/986))
+
+
 ## 2.3.4
 
 ### New Features

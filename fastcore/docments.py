@@ -155,8 +155,8 @@ def _param_locs(s, returns=True, args_kwargs=False):
             if defn.args.kwarg and args_kwargs: res[defn.args.kwarg.lineno] = defn.args.kwarg.arg
             if returns and defn.returns: res[defn.returns.lineno] = 'return'
             return res
-        elif isdataclass(s):
-            res = {arg.lineno:arg.target.id for arg in defn.body if isinstance(arg, AnnAssign)}
+        elif isinstance(defn, ast.ClassDef):
+            res = {arg.lineno:arg.target.id for arg in defn.body if isinstance(arg, AnnAssign) and isinstance(arg.target, ast.Name)}
             return res
     return None
 
@@ -180,6 +180,24 @@ def _get_full(p, docs, eval_str=False):
         elif eval_str: anno = None
     return AttrDict(docment=docs.get(p.name), anno=anno, default=p.default, kind=p.kind)
 
+# %% ../nbs/04_docments.ipynb #a79599a4
+def _docment_srcs(s):
+    if isdataclass(s): return [c for c in s.__mro__ if isdataclass(c)]
+    res = []
+    while s is not None:
+        res.append(s)
+        s = getattr(s, '__delwrap__', None)
+    return res
+
+def _merge_comments(srcs, returns=True, args_kwargs=False):
+    docs = {}
+    for src in listify(srcs):
+        p = _param_locs(src, returns=returns, args_kwargs=args_kwargs) or {}
+        c = {o.start[0]:_clean_comment(o.string) for o in _tokens(src) if o.type==COMMENT} if p else {}
+        for k,v in p.items():
+            if docs.get(v) is None: docs[v] = _get_comment(k, v, c, p)
+    return docs
+
 # %% ../nbs/04_docments.ipynb #2e865627
 def ann_parts(anno):
     "The underlying type and metadata tuple of an `Annotated`, else `(anno, ())`"
@@ -202,19 +220,7 @@ def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False):
     try: sig = signature_ex(s, eval_str=eval_str)
     except (ValueError, TypeError): return AttrDict()
     nps = parse_docstring(s)
-    docs = {}
-    if isdataclass(s): srcs = [c for c in s.__mro__ if isdataclass(c)]
-    else:
-        srcs = []
-        while s is not None:
-            srcs.append(s)
-            s = getattr(s, '__delwrap__', None)
-    for src in srcs:
-        p = _param_locs(src, returns=returns, args_kwargs=args_kwargs) or {}
-        c = {o.start[0]:_clean_comment(o.string) for o in _tokens(src) if o.type==COMMENT} if p else {}
-        for k,v in p.items():
-            if docs.get(v) is None: docs[v] = _get_comment(k, v, c, p)
-
+    docs = _merge_comments(_docment_srcs(s), returns=returns, args_kwargs=args_kwargs)
     res = {k:_get_full(v, docs, eval_str=eval_str) for k,v in sig.parameters.items()}
     if returns: res['return'] = AttrDict(docment=docs.get('return'), anno=sig.return_annotation, default=empty)
     for dm in res.values():

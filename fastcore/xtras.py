@@ -48,15 +48,15 @@ __all__ = ['UNSET', 'spark_chars', 'walk_join', 'walk', 'exttypes', 'globtastic'
            'untar_dir', 'repo_details', 'shell', 'ssh', 'rsync_multi', 'run', 'open_file', 'save_pickle', 'load_pickle',
            'parse_env', 'expand_wildcards', 'atomic_save', 'load_mod', 'import_no_init', 'save_config_file',
            'read_config_file', 'find_file_parents', 'Config', 'Unset', 'dict2obj', 'obj2dict', 'repr_dict', 'is_listy',
-           'mapped', 'take_lines', 'write_if_changed', 'IterLen', 'ReindexCollection', 'SaveReturn', 'trim_wraps',
-           'save_iter', 'asave_iter', 'strloader', 'frontmatter', 'clean_cli_output', 'unqid', 'rtoken_hex',
-           'friendly_name', 'n_friendly_names', 'exec_eval', 'get_source_link', 'sparkline', 'modify_exception',
-           'round_multiple', 'set_num_threads', 'join_path_file', 'autostart', 'EventTimer', 'stringfmt_names',
-           'PartialFormatter', 'partial_format', 'truncstr', 'trunc_ctr', 'TruncatedString', 'fenced', 'fenced_blocks',
-           'md_sub', 'str_diff', 'utc2local', 'local2utc', 'trace', 'modified_env', 'ContextManagers', 'shufflish',
-           'console_help', 'hl_md', 'type2str', 'dataclass_src', 'nullable_dc', 'make_nullable', 'flexiclass', 'asdict',
-           'vars_pub', 'is_typeddict', 'is_namedtuple', 'CachedIter', 'flexicache', 'time_policy', 'mtime_policy',
-           'timed_cache']
+           'mapped', 'take_lines', 'loads_jsonl', 'write_if_changed', 'IterLen', 'ReindexCollection', 'SaveReturn',
+           'trim_wraps', 'save_iter', 'asave_iter', 'strloader', 'frontmatter', 'clean_cli_output', 'unqid',
+           'rtoken_hex', 'friendly_name', 'n_friendly_names', 'exec_eval', 'get_source_link', 'sparkline',
+           'modify_exception', 'round_multiple', 'set_num_threads', 'join_path_file', 'autostart', 'EventTimer',
+           'stringfmt_names', 'PartialFormatter', 'partial_format', 'truncstr', 'trunc_ctr', 'TruncatedString',
+           'fenced', 'fenced_blocks', 'md_sub', 'str_diff', 'utc2local', 'local2utc', 'trace', 'modified_env',
+           'ContextManagers', 'shufflish', 'console_help', 'hl_md', 'type2str', 'dataclass_src', 'nullable_dc',
+           'make_nullable', 'flexiclass', 'asdict', 'vars_pub', 'is_typeddict', 'is_namedtuple', 'CachedIter',
+           'flexicache', 'time_policy', 'mtime_policy', 'timed_cache']
 
 # %% ../nbs/03_xtras.ipynb #3401d507
 from .imports import *
@@ -665,13 +665,18 @@ def read_toml(self:Path, encoding='utf-8', errors=None):
     return tomllib.loads(self.read_text(encoding=encoding, errors=errors))
 
 # %% ../nbs/03_xtras.ipynb #69a6fa3a
+def loads_jsonl(s, name:str='<str>'):
+    r"Parse newline-delimited JSON from string or line iterable `s`, splitting only on `\n`"
+    def _load(i, l):
+        try: return loads(l)
+        except ValueError as e: raise ValueError(f'{name}:{i}: {e}') from e
+    lines = io.StringIO(s, newline=None) if isinstance(s, str) else s
+    return [_load(i, l) for i, l in enumerate(lines, 1)]
+
 @patch
 def read_jsonl(self:Path, encoding=None, errors=None):
     "Parse newline-delimited JSON, returning one object per line"
-    def _load(i,l):
-        try: return loads(l)
-        except ValueError as e: raise ValueError(f'{self}:{i}: {e}') from e
-    with self.open(encoding=encoding, errors=errors) as f: return [_load(i,l) for i,l in enumerate(f,1)]
+    with self.open(encoding=encoding, errors=errors) as f: return loads_jsonl(f, name=self)
 
 # %% ../nbs/03_xtras.ipynb #d6d8d893
 @patch

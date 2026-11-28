@@ -64,7 +64,9 @@ def isdataclass(s):
 
 def get_dataclass_source(s):
     "Get source code for dataclass `s`"
-    return getsource(s) if not getattr(s, "__module__") == '__main__' else ""
+    if getattr(s, "__module__", None) == '__main__': return ""
+    try: return getsource(s)
+    except (OSError, TypeError): return ""
 
 def _defines(src, f):
     "Whether `src` begins with function `f`'s decorators or `def`, and its first `def` has `f`'s name"
@@ -201,12 +203,17 @@ def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False):
     except (ValueError, TypeError): return AttrDict()
     nps = parse_docstring(s)
     docs = {}
-    while s is not None:
-        p = _param_locs(s, returns=returns, args_kwargs=args_kwargs) or {}
-        c = {o.start[0]:_clean_comment(o.string) for o in _tokens(s) if o.type==COMMENT} if p else {}
+    if isdataclass(s): srcs = [c for c in s.__mro__ if isdataclass(c)]
+    else:
+        srcs = []
+        while s is not None:
+            srcs.append(s)
+            s = getattr(s, '__delwrap__', None)
+    for src in srcs:
+        p = _param_locs(src, returns=returns, args_kwargs=args_kwargs) or {}
+        c = {o.start[0]:_clean_comment(o.string) for o in _tokens(src) if o.type==COMMENT} if p else {}
         for k,v in p.items():
-            if v not in docs: docs[v] = _get_comment(k, v, c, p)
-        s = getattr(s, '__delwrap__', None)
+            if docs.get(v) is None: docs[v] = _get_comment(k, v, c, p)
 
     res = {k:_get_full(v, docs, eval_str=eval_str) for k,v in sig.parameters.items()}
     if returns: res['return'] = AttrDict(docment=docs.get('return'), anno=sig.return_annotation, default=empty)

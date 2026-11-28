@@ -216,7 +216,7 @@ def _merge_docs(dms, npdocs):
 # %% ../nbs/04_docments.ipynb #9b62ab20
 def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False):
     "Get parameter and return documentation from comments, `Annotated` metadata, and NumPy docstrings"
-    if isclass(s) and not is_dataclass(s): s = s.__init__
+    if isclass(s) and not is_dataclass(s) and s.__init__ is not object.__init__: s = s.__init__
     try: sig = signature_ex(s, eval_str=eval_str)
     except (ValueError, TypeError): return AttrDict()
     nps = parse_docstring(s)
@@ -425,7 +425,9 @@ def __str__(self:DocmentText):
     o = self.obj
     doc = docstring(o)
     docstr = f'\n    "{doc}"' if self.docstring and doc else ''
-    if not callable(o): return f"{type(o).__name__} instance: {truncstr(repr(o), 80)}{docstr}"
+    if not callable(o):
+        if inspect.isgetsetdescriptor(o) or inspect.ismemberdescriptor(o): return f"@property\ndef {o.__name__}(self):{docstr}"
+        return f"{type(o).__name__} instance: {truncstr(repr(o), 80)}{docstr}"
     is_inst = _callable_instance(o)
     async_ = inspect.iscoroutinefunction(o) or (is_inst and inspect.iscoroutinefunction(o.__call__))
     prefix = 'async def' if async_ else 'def'

@@ -23,7 +23,7 @@ test_eq(d.b.d[1], 4)
 These methods extend [Pathlib.Path](https://docs.python.org/3/library/pathlib.html#basic-use):
 
 - `ls()` lists directory contents as an `L`, optionally filtered by MIME prefix or extension.
-- `read_json`, `write_json`, `read_jsonl`, and `read_toml` handle JSON and TOML files.
+- `read_json`, `write_json`, `read_jsonl`, `read_toml`, and `write_toml` handle JSON and TOML files.
 - `readlines` reads lines; `mk_write` creates parent directories before writing.
 - `delete`, `relpath`, and `normpath` provide file deletion and path conversions.
 
@@ -48,15 +48,15 @@ __all__ = ['UNSET', 'spark_chars', 'walk_join', 'walk', 'exttypes', 'globtastic'
            'untar_dir', 'repo_details', 'shell', 'ssh', 'rsync_multi', 'run', 'open_file', 'save_pickle', 'load_pickle',
            'parse_env', 'expand_wildcards', 'atomic_save', 'load_mod', 'import_no_init', 'save_config_file',
            'read_config_file', 'find_file_parents', 'Config', 'Unset', 'dict2obj', 'obj2dict', 'repr_dict', 'is_listy',
-           'mapped', 'take_lines', 'loads_jsonl', 'write_if_changed', 'IterLen', 'ReindexCollection', 'SaveReturn',
-           'trim_wraps', 'save_iter', 'asave_iter', 'strloader', 'frontmatter', 'clean_cli_output', 'unqid',
-           'rtoken_hex', 'friendly_name', 'n_friendly_names', 'exec_eval', 'get_source_link', 'sparkline',
-           'modify_exception', 'round_multiple', 'set_num_threads', 'join_path_file', 'autostart', 'EventTimer',
-           'stringfmt_names', 'PartialFormatter', 'partial_format', 'truncstr', 'trunc_ctr', 'TruncatedString',
-           'fenced', 'fenced_blocks', 'md_sub', 'str_diff', 'utc2local', 'local2utc', 'trace', 'modified_env',
-           'ContextManagers', 'shufflish', 'console_help', 'hl_md', 'type2str', 'dataclass_src', 'nullable_dc',
-           'make_nullable', 'flexiclass', 'asdict', 'vars_pub', 'is_typeddict', 'is_namedtuple', 'CachedIter',
-           'flexicache', 'time_policy', 'mtime_policy', 'timed_cache']
+           'mapped', 'take_lines', 'loads_jsonl', 'toml_val', 'dumps_toml', 'write_if_changed', 'IterLen',
+           'ReindexCollection', 'SaveReturn', 'trim_wraps', 'save_iter', 'asave_iter', 'strloader', 'frontmatter',
+           'clean_cli_output', 'unqid', 'rtoken_hex', 'friendly_name', 'n_friendly_names', 'exec_eval',
+           'get_source_link', 'sparkline', 'modify_exception', 'round_multiple', 'set_num_threads', 'join_path_file',
+           'autostart', 'EventTimer', 'stringfmt_names', 'PartialFormatter', 'partial_format', 'truncstr', 'trunc_ctr',
+           'TruncatedString', 'fenced', 'fenced_blocks', 'md_sub', 'str_diff', 'utc2local', 'local2utc', 'trace',
+           'modified_env', 'ContextManagers', 'shufflish', 'console_help', 'hl_md', 'type2str', 'dataclass_src',
+           'nullable_dc', 'make_nullable', 'flexiclass', 'asdict', 'vars_pub', 'is_typeddict', 'is_namedtuple',
+           'CachedIter', 'flexicache', 'time_policy', 'mtime_policy', 'timed_cache']
 
 # %% ../nbs/03_xtras.ipynb #3401d507
 from .imports import *
@@ -70,7 +70,7 @@ import string,time,dataclasses,difflib,json,tomllib
 from enum import Enum
 from contextlib import contextmanager,ExitStack
 from configparser import ConfigParser
-from datetime import datetime, timezone
+from datetime import date, datetime, time as dt_time, timezone
 from time import sleep,time,perf_counter
 from os.path import getmtime
 from dataclasses import dataclass, field, fields, is_dataclass, MISSING, make_dataclass
@@ -691,6 +691,61 @@ def mk_write(self:Path, data, encoding=None, errors=None, mode=511, uid=-1, gid=
 def write_json(self:Path, data, encoding=None, errors=None, mode=511, uid=-1, gid=-1, **kw):
     "Same as `dumps`followed by `mk_write`"
     self.mk_write(dumps(data,**kw),encoding,errors,mode,uid,gid)
+
+# %% ../nbs/03_xtras.ipynb #d46474eb
+_toml_bare_re = re.compile(r'[A-Za-z0-9_-]+')
+
+def _toml_key(k:str)->str:
+    return k if _toml_bare_re.fullmatch(k) else json.dumps(k, ensure_ascii=False).replace('\x7f', r'\u007f')
+
+def toml_val(
+    v, # Python value to format as a TOML literal
+    inline:bool=False, # Keep lists on a single line?
+)->str:
+    "Format `v` as a TOML value literal using only the standard library"
+    if isinstance(v, bool): return 'true' if v else 'false'
+    if isinstance(v, int): return str(v)
+    if isinstance(v, float):
+        if math.isnan(v): return 'nan'
+        if math.isinf(v): return 'inf' if v > 0 else '-inf'
+        return repr(v)
+    if isinstance(v, str): return json.dumps(v, ensure_ascii=False).replace('\x7f', r'\u007f')
+    if isinstance(v, (date, dt_time)): return v.isoformat()
+    if isinstance(v, (list, tuple)):
+        items = [toml_val(x, inline=True) for x in v]
+        if inline or len(items) <= 1 or sum(len(s) for s in items) < 70: return '[' + ', '.join(items) + ']'
+        return '[\n' + ''.join(f'    {s},\n' for s in items) + ']'
+    if isinstance(v, dict):
+        return '{ ' + ', '.join(f'{_toml_key(k)} = {toml_val(val, inline=True)}' for k, val in v.items()) + ' }' if v else '{}'
+    raise TypeError(f'Unsupported TOML value type: {type(v).__name__}')
+
+# %% ../nbs/03_xtras.ipynb #c8cd98f4
+def dumps_toml(
+    d:dict, # Mapping to serialize as TOML
+)->str:
+    "Serialize `d` to a TOML string using only the standard library"
+    def _inline(v, depth):
+        return (isinstance(v, dict) and depth >= 2 and 1 <= len(v) <= 4
+            and all(not isinstance(x, dict) and not (isinstance(x, list) and len(x) > 4) for x in v.values()))
+    blocks = []
+    def _emit(tbl, prefix=()):
+        depth = len(prefix)
+        scalars, subtables = [], []
+        for k, v in tbl.items():
+            if isinstance(v, dict) and not _inline(v, depth): subtables.append((k, v))
+            else: scalars.append((k, v))
+        lines = [f"[{'.'.join(_toml_key(p) for p in prefix)}]"] if prefix and (scalars or not subtables) else []
+        lines += [f'{_toml_key(k)} = {toml_val(v)}' for k, v in scalars]
+        if lines: blocks.append('\n'.join(lines))
+        for k, v in subtables: _emit(v, (*prefix, k))
+    _emit(d)
+    return '\n\n'.join(blocks) + ('\n' if blocks else '')
+
+# %% ../nbs/03_xtras.ipynb #d8307dfe
+@patch
+def write_toml(self:Path, data, encoding='utf-8', errors=None, mode=511, uid=-1, gid=-1):
+    "Same as `dumps_toml` followed by `mk_write`"
+    self.mk_write(dumps_toml(data), encoding, errors, mode, uid, gid)
 
 # %% ../nbs/03_xtras.ipynb #6412e8ed
 def write_if_changed(

@@ -21,7 +21,7 @@ Docs: https://fastcore.fast.ai/docments.html.md"""
 # %% auto #0
 __all__ = ['empty', 'docstring', 'parse_docstring', 'isdataclass', 'get_dataclass_source', 'get_source', 'get_name', 'qual_name',
            'ann_parts', 'docments', 'sig_source', 'extract_docstrings', 'DocmentTbl', 'DocmentList', 'DocmentText',
-           'sig2str', 'can_render', 'ShowDocRenderer', 'MarkdownRenderer']
+           'sig2str', 'can_render', 'ShowDocRenderer', 'split_first_para', 'MarkdownRenderer']
 
 # %% ../nbs/04_docments.ipynb #4c662acc
 import re,ast,inspect,linecache
@@ -176,7 +176,7 @@ def _get_comment(line, arg, comments, parms):
 def _get_full(p, docs, eval_str=False):
     anno = p.annotation
     if anno==empty:
-        if p.default!=empty: anno = type(p.default)
+        if p.default is not empty and p.default is not None: anno = type(p.default)
         elif eval_str: anno = None
     return AttrDict(docment=docs.get(p.name), anno=anno, default=p.default, kind=p.kind)
 
@@ -420,6 +420,8 @@ def _ret_str(self:DocmentText):
     return f"){anno}:{doc}"
 
 # %% ../nbs/04_docments.ipynb #2309edc7
+_TPFLAGS_DISALLOW_INSTANTIATION = 1 << 7
+
 @patch
 def __str__(self:DocmentText):
     o = self.obj
@@ -428,6 +430,9 @@ def __str__(self:DocmentText):
     if not callable(o):
         if inspect.isgetsetdescriptor(o) or inspect.ismemberdescriptor(o): return f"@property\ndef {o.__name__}(self):{docstr}"
         return f"{type(o).__name__} instance: {truncstr(repr(o), 80)}{docstr}"
+    if isclass(o) and (o.__flags__ & _TPFLAGS_DISALLOW_INSTANTIATION):
+        bases = ', '.join(b.__name__ for b in o.__bases__ if b is not object)
+        return (f"class {o.__name__}({bases}):" if bases else f"class {o.__name__}:") + docstr
     is_inst = _callable_instance(o)
     async_ = inspect.iscoroutinefunction(o) or (is_inst and inspect.iscoroutinefunction(o.__call__))
     prefix = 'async def' if async_ else 'def'
@@ -494,9 +499,29 @@ class ShowDocRenderer:
     __repr__ = basic_repr()
 
 # %% ../nbs/04_docments.ipynb #59797eb7
+_RE_MD_BLOCK = re.compile(r'^(?:\s*(?:[-*+]\s|#{1,6}\s|\d+[.)]\s|>|```|~~~|\||>>>|[-=]{3,}\s*$)|\s{4,})')
+
+def split_first_para(
+    s:str, # Docstring or Markdown text
+)->tuple[str, str]: # `(first_paragraph, rest)` with hard-wrapped prose lines in `first_paragraph` joined by spaces
+    "Split `s` into its first paragraph (joining hard-wrapped plain-prose lines) and remaining lines"
+    if not s or not s.strip(): return '', ''
+    lines = s.splitlines()
+    i = 0
+    while i < len(lines) and not lines[i].strip(): i += 1
+    if _RE_MD_BLOCK.match(lines[i]): return lines[i], '\n'.join(lines[i+1:])
+    j = i + 1
+    while j < len(lines) and lines[j].strip() and not _RE_MD_BLOCK.match(lines[j]): j += 1
+    lead = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+    return lead + ' '.join(l.strip() for l in lines[i:j]), '\n'.join(lines[j:])
+
 def _ital_first(s:str):
-    "Surround first line with * for markdown italics, preserving leading spaces"
-    return re.sub(r'^(\s*)(.+)', r'\1*\2*', s, count=1)
+    "Surround first paragraph with * for markdown italics, preserving leading spaces and unwrapping hard-wrapped prose"
+    p1, rest = split_first_para(s)
+    if not p1.strip() or _RE_MD_BLOCK.match(p1): return s
+    lead = p1[:len(p1) - len(p1.lstrip())]
+    p1 = f'{lead}*{p1.lstrip()}*'
+    return f'{p1}\n{rest}' if rest.strip() else p1
 
 # %% ../nbs/04_docments.ipynb #c2aa24dd
 class MarkdownRenderer(ShowDocRenderer):

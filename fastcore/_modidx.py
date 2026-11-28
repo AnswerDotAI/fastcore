@@ -386,6 +386,7 @@ d = { 'syms': { 'fastcore.aio': { 'fastcore.aio._get_loop': ('aio.html#_get_loop
                                    'fastcore.docments.ShowDocRenderer': ('docments.html#showdocrenderer', 'fastcore/docments.py'),
                                    'fastcore.docments.ShowDocRenderer.__init__': ( 'docments.html#showdocrenderer.__init__',
                                                                                    'fastcore/docments.py'),
+                                   'fastcore.docments.split_first_para': ('docments.html#split_first_para', 'fastcore/docments.py'),
                                    'fastcore.docments._ital_first': ('docments.html#_ital_first', 'fastcore/docments.py'),
                                    'fastcore.docments.MarkdownRenderer': ('docments.html#markdownrenderer', 'fastcore/docments.py'),
                                    'fastcore.docments.MarkdownRenderer._repr_markdown_': ( 'docments.html#markdownrenderer._repr_markdown_',

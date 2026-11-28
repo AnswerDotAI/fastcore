@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.6
+
+### New Features
+
+- Add `toml_val`, `dumps_toml`, and Path.`write_toml`; fix docments for object.`__init__` classes and render descriptors as properties ([#987](https://github.com/AnswerDotAI/fastcore/issues/987))
+
+
 ## 2.3.5
 
 ### New Features

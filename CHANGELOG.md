@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.8
+
+### New Features
+
+- Add `md_blocks`, `md_unwrap`, and MdBlock to xtras and use `md_blocks` in docments ([#989](https://github.com/AnswerDotAI/fastcore/issues/989))
+
+
 ## 2.3.7
 
 ### New Features

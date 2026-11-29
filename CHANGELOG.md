@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.10
+
+### New Features
+
+- Cap word-diff tokens and skip whitespace-only anchors; fall back to `eval_str`=False on NameError in docments ([#992](https://github.com/AnswerDotAI/fastcore/issues/992))
+
+
 ## 2.3.9
 
 ### New Features

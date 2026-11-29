@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.7
+
+### New Features
+
+- Unwrap `_update_func` docstring in py2pyi ([#988](https://github.com/AnswerDotAI/fastcore/issues/988))
+
+
 ## 2.3.6
 
 ### New Features

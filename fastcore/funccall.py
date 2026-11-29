@@ -123,7 +123,7 @@ def get_schema(
     pname='input_schema',   # Key name for parameters
     evalable=False,  # stringify defaults that can't be literal_eval'd?
     skip_hidden=False, # skip parameters starting with '_'?
-    name=None # Override function name (useful for dotted paths like 'obj.method')
+    name:str|None=None # Override function name (useful for dotted paths like 'obj.method')
 )->dict: # {'name':..., 'description':..., pname:...}
     "Generate JSON schema for a class, function, or method"
     if isinstance(f, dict): return f

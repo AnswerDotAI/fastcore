@@ -703,6 +703,7 @@ d = { 'syms': { 'fastcore.aio': { 'fastcore.aio._get_loop': ('aio.html#_get_loop
                                    'fastcore.parallel.parallel': ('parallel.html#parallel', 'fastcore/parallel.py'),
                                    'fastcore.parallel._add_one': ('parallel.html#_add_one', 'fastcore/parallel.py'),
                                    'fastcore.parallel._report_exc': ('parallel.html#_report_exc', 'fastcore/parallel.py'),
+                                   'fastcore.parallel._is_async_fn': ('parallel.html#_is_async_fn', 'fastcore/parallel.py'),
                                    'fastcore.parallel.parallel_async_gen': ('parallel.html#parallel_async_gen', 'fastcore/parallel.py'),
                                    'fastcore.parallel.parallel_async_dict': ('parallel.html#parallel_async_dict', 'fastcore/parallel.py'),
                                    'fastcore.parallel.parallel_async': ('parallel.html#parallel_async', 'fastcore/parallel.py'),

@@ -499,26 +499,24 @@ class ShowDocRenderer:
     __repr__ = basic_repr()
 
 # %% ../nbs/04_docments.ipynb #59797eb7
-_RE_MD_BLOCK = re.compile(r'^(?:\s*(?:[-*+]\s|#{1,6}\s|\d+[.)]\s|>|```|~~~|\||>>>|[-=]{3,}\s*$)|\s{4,})')
-
 def split_first_para(
     s:str, # Docstring or Markdown text
 )->tuple[str, str]: # `(first_paragraph, rest)` with hard-wrapped prose lines in `first_paragraph` joined by spaces
     "Split `s` into its first paragraph (joining hard-wrapped plain-prose lines) and remaining lines"
-    if not s or not s.strip(): return '', ''
-    lines = s.splitlines()
-    i = 0
-    while i < len(lines) and not lines[i].strip(): i += 1
-    if _RE_MD_BLOCK.match(lines[i]): return lines[i], '\n'.join(lines[i+1:])
-    j = i + 1
-    while j < len(lines) and lines[j].strip() and not _RE_MD_BLOCK.match(lines[j]): j += 1
-    lead = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
-    return lead + ' '.join(l.strip() for l in lines[i:j]), '\n'.join(lines[j:])
+    blks = md_blocks(s or '')
+    i = next((i for i, b in enumerate(blks) if b.kind != 'blank'), None)
+    if i is None: return '', ''
+    b, rest = blks[i], [l for blk in blks[i+1:] for l in blk.lines]
+    if b.kind != 'para': return b.lines[0], '\n'.join(b.lines[1:] + rest)
+    lead = b.lines[0][:len(b.lines[0]) - len(b.lines[0].lstrip())]
+    return lead + ' '.join(l.strip() for l in b.lines), '\n'.join(rest)
 
 def _ital_first(s:str):
     "Surround first paragraph with * for markdown italics, preserving leading spaces and unwrapping hard-wrapped prose"
+    blks = md_blocks(s or '')
+    i = next((i for i, b in enumerate(blks) if b.kind != 'blank'), None)
+    if i is None or blks[i].kind != 'para': return s
     p1, rest = split_first_para(s)
-    if not p1.strip() or _RE_MD_BLOCK.match(p1): return s
     lead = p1[:len(p1) - len(p1.lstrip())]
     p1 = f'{lead}*{p1.lstrip()}*'
     return f'{p1}\n{rest}' if rest.strip() else p1

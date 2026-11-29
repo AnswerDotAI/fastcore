@@ -34,6 +34,7 @@ Other utilities include:
 - `exec_eval`: run a code string and return its last expression, like a notebook cell.
 - `fenced`: wrap text in a Markdown fence longer than any fence character run in the body.
 - `md_sub`: regex-substitute Markdown text outside fenced/indented code blocks and inline code.
+- `md_blocks` and `md_unwrap`: segment Markdown into fenced/semantic/prose blocks and unwrap hard-wrapped paragraphs.
 - `str_diff`: return a unified diff, or `''` for identical text.
 - `unqid` and `friendly_name`: generate random Python identifiers or memorable word-based names.
 - `flexicache`: cache results with configurable expiration policies.
@@ -53,10 +54,10 @@ __all__ = ['UNSET', 'spark_chars', 'walk_join', 'walk', 'exttypes', 'globtastic'
            'clean_cli_output', 'unqid', 'rtoken_hex', 'friendly_name', 'n_friendly_names', 'exec_eval',
            'get_source_link', 'sparkline', 'modify_exception', 'round_multiple', 'set_num_threads', 'join_path_file',
            'autostart', 'EventTimer', 'stringfmt_names', 'PartialFormatter', 'partial_format', 'truncstr', 'trunc_ctr',
-           'TruncatedString', 'fenced', 'fenced_blocks', 'md_sub', 'str_diff', 'utc2local', 'local2utc', 'trace',
-           'modified_env', 'ContextManagers', 'shufflish', 'console_help', 'hl_md', 'type2str', 'dataclass_src',
-           'nullable_dc', 'make_nullable', 'flexiclass', 'asdict', 'vars_pub', 'is_typeddict', 'is_namedtuple',
-           'CachedIter', 'flexicache', 'time_policy', 'mtime_policy', 'timed_cache']
+           'TruncatedString', 'fenced', 'fenced_blocks', 'md_sub', 'MdBlock', 'md_blocks', 'md_unwrap', 'str_diff',
+           'utc2local', 'local2utc', 'trace', 'modified_env', 'ContextManagers', 'shufflish', 'console_help', 'hl_md',
+           'type2str', 'dataclass_src', 'nullable_dc', 'make_nullable', 'flexiclass', 'asdict', 'vars_pub',
+           'is_typeddict', 'is_namedtuple', 'CachedIter', 'flexicache', 'time_policy', 'mtime_policy', 'timed_cache']
 
 # %% ../nbs/03_xtras.ipynb #3401d507
 from .imports import *
@@ -74,6 +75,7 @@ from datetime import date, datetime, time as dt_time, timezone
 from time import sleep,time,perf_counter
 from os.path import getmtime
 from dataclasses import dataclass, field, fields, is_dataclass, MISSING, make_dataclass
+from typing import NamedTuple
 
 # %% ../nbs/03_xtras.ipynb #f4b76f47
 __pyskill_sigs__ = False
@@ -127,8 +129,7 @@ _exttypes = dict(
 )
 
 def exttypes(types):
-    """Get exts for comma-separated or list `typ`; if not found in list, return list with just `types`.
-    Supported: py, js, java, c, cpp, rb, r, ex, sh, web, doc, cfg"""
+    "Get exts for comma-separated or list `typ`; if not found in list, return list with just `types`. Supported: py, js, java, c, cpp, rb, r, ex, sh, web, doc, cfg"
     typs = L(types).flatmap(~Self.split(','))
     return typs.flatmap(lambda x: _exttypes.get(x, [x]))
 
@@ -1200,6 +1201,76 @@ def md_sub(
         if fence is None and ev is None and not l.startswith(('    ', '\t')):
             lines[i] = _sub_non_code(p, repl, l) if skip_inline else p.sub(repl, l)
     return ''.join(lines)
+
+# %% ../nbs/03_xtras.ipynb #e1327b35
+class MdBlock(NamedTuple):
+    "A contiguous block of lines in Markdown text (`kind` is `'fence'`, `'blank'`, `'block'`, or `'para'`)."
+    kind:str # Block type: `'fence'`, `'blank'`, `'block'`, or `'para'`
+    lines:list[str] # Raw lines (without trailing newlines) belonging to this block
+    start:int # 0-based line index of the first line in the source text
+
+_RE_MD_LINE = re.compile(r'^(?: {0,3}(?:[-*+]\s|\d+[.)]\s|#{1,6}(?:\s|$)|>|\||[-*_](?:\s*[-*_]){2,}\s*$|</?[a-zA-Z!]|:[a-zA-Z_][\w.-]*:|\.\.\s)|(?: {2,}|\t)\S)')
+_RE_SETEXT = re.compile(r'^ {0,3}(?:={3,}|-{3,})\s*$')
+_RE_TBL_SEP = re.compile(r'^ {0,3}\|?\s*:?-{1,}:?\s*(?:\|\s*:?-{1,}:?\s*)+\|?\s*$')
+
+def _md_frontmatter(lines:list[str]) -> tuple[int, int]:
+    i = next((i for i, l in enumerate(lines) if l.strip()), None)
+    if i is None or lines[i].strip() != '---' or i + 1 >= len(lines) or not re.match(r'^[A-Za-z_][\w-]*\s*:', lines[i+1]): return 0, -1
+    j = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == '---'), -1)
+    return (i, j) if j > i else (0, -1)
+
+def _md_table_lines(lines:list[str]) -> set[int]:
+    tbl, n, i = set(), len(lines), 0
+    while i < n:
+        if '|' not in lines[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and '|' in lines[j]: j += 1
+        if any(_RE_TBL_SEP.match(lines[k]) for k in range(i, j)): tbl.update(range(i, j))
+        i = j
+    return tbl
+
+# %% ../nbs/03_xtras.ipynb #7952024a
+def _is_md_block_line(lines:list[str], i:int, tbl:set[int], fm:tuple[int, int]) -> bool:
+    l = lines[i]
+    if fm[0] <= i <= fm[1] or i in tbl or l.lstrip().startswith('>>>'): return True
+    if _RE_MD_LINE.match(l) or _RE_SETEXT.match(l): return True
+    return i + 1 < len(lines) and bool(_RE_SETEXT.match(lines[i+1]))
+
+def md_blocks(
+    txt:str, # Markdown or docstring text to segment
+)->list[MdBlock]: # Contiguous `MdBlock(kind, lines, start)` items covering every line of `txt`
+    "Segment Markdown `txt` into `'fence'`, `'blank'`, `'block'`, and plain-prose `'para'` blocks."
+    lines = txt.splitlines()
+    fm, tbl = _md_frontmatter(lines), _md_table_lines(lines)
+    res, fence, doctest, split_next = [], None, False, False
+    for i, l in enumerate(lines):
+        nf, ev, _ = _fence_step(l, fence)
+        if ev == 'open' or fence is not None:
+            if ev == 'open': res.append(MdBlock('fence', [l], i))
+            else: res[-1].lines.append(l)
+            fence, doctest, split_next = nf, False, False
+            continue
+        if not l.strip(): kind, doctest = 'blank', False
+        elif doctest or _is_md_block_line(lines, i, tbl, fm): kind, doctest = 'block', doctest or l.lstrip().startswith('>>>')
+        else: kind = 'para'
+        if res and res[-1].kind == kind and not split_next: res[-1].lines.append(l)
+        else: res.append(MdBlock(kind, [l], i))
+        split_next = kind == 'para' and l.endswith(('  ', '\\'))
+    return res
+
+def md_unwrap(
+    txt:str, # Markdown or docstring text
+)->str: # Text with hard-wrapped plain-prose paragraphs joined onto single lines
+    "Join hard-wrapped plain-prose paragraphs in `txt`, preserving fences and semantic Markdown blocks."
+    out = []
+    for kind, lines, _ in md_blocks(txt):
+        if kind == 'para' and len(lines) > 1:
+            lead = lines[0][:len(lines[0]) - len(lines[0].lstrip())]
+            out.append(lead + ' '.join(l.strip() for l in lines))
+        else: out += lines
+    return '\n'.join(out)
 
 # %% ../nbs/03_xtras.ipynb #273a90fd
 def str_diff(

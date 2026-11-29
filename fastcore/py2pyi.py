@@ -145,8 +145,7 @@ def _body_ellip(n: ast.AST):
 
 # %% ../nbs/10_py2pyi.ipynb #741c3d0b
 def _update_func(node, sym):
-    """Replace the parameter list of the source code of a function `f` with a different signature.
-    Replace the body of the function with just `pass`, and remove any decorators named 'delegates'"""
+    "Replace the parameter list of the source code of a function `f` with a different signature, replace its body with `pass`, and remove any `'delegates'` decorators."
     # sym_args contains the complete set of node args including any delegates kwargs.
     # when adding the delegates kwargs any annotation with a user-defined type is given a fully qualified name (e.g. mod.submod.func).
     # unfortunately the fully qualified names don't match the import statements in the node tree.

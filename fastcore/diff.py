@@ -9,6 +9,7 @@ __all__ = ['MIN_RATIO', 'diff_lines', 'source_diff']
 
 # %% ../nbs/03d_diff.ipynb #5cef280e
 from difflib import unified_diff, SequenceMatcher
+from itertools import islice
 import re
 
 # %% ../nbs/03d_diff.ipynb #a584665f
@@ -18,13 +19,17 @@ def _source_lines(old, new, context, final_newline):
     return list(unified_diff(a, b, n=max(len(a), len(b)) if context is None else context))
 
 # %% ../nbs/03d_diff.ipynb #2fccd9ca
+_MAX_TOKENS = 1000
+_tok_re = re.compile(r'\w+|\s+|[^\w\s]')
+
 def _word_diff(a, b, min_ratio):
     if a==b: return None
     a_nl,b_nl = a.endswith('\n'),b.endswith('\n')
     a,b = a.removesuffix('\n'),b.removesuffix('\n')
-    if SequenceMatcher(None, re.findall(r'\w+', a), re.findall(r'\w+', b), autojunk=False).ratio()<min_ratio: return None
-    ta,tb = (re.findall(r'\w+|\s+|[^\w\s]', s) for s in (a,b))
-    ops = SequenceMatcher(lambda t: t.isspace(), ta, tb, autojunk=False).get_opcodes()
+    ta,tb = ([m.group() for m in islice(_tok_re.finditer(s), _MAX_TOKENS+1)] for s in (a,b))
+    if len(ta)>_MAX_TOKENS or len(tb)>_MAX_TOKENS: return None
+    if SequenceMatcher(None, re.findall(r'\w+', a), re.findall(r'\w+', b)).ratio()<min_ratio: return None
+    ops = SequenceMatcher(None, ta, tb).get_opcodes()
     def width(op): return max(sum(map(len, ta[op[1]:op[2]])), sum(map(len, tb[op[3]:op[4]])))
     res = []
     a0 = b0 = 0
@@ -33,7 +38,7 @@ def _word_diff(a, b, min_ratio):
         if b0<j: res.append(('+', ''.join(tb[b0:j])))
     for i,(tag,i1,i2,j1,j2) in enumerate(ops):
         if tag!='equal': continue
-        if 0<i<len(ops)-1 and width(ops[i])<min(width(ops[i-1]),width(ops[i+1])): continue
+        if 0<i<len(ops)-1 and (all(t.isspace() for t in ta[i1:i2]) or width(ops[i])<min(width(ops[i-1]),width(ops[i+1]))): continue
         changes(i1,j1)
         res.append((' ', ''.join(ta[i1:i2])))
         a0,b0 = i2,j2

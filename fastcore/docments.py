@@ -488,6 +488,7 @@ class ShowDocRenderer:
         self.nm = name or qual_name(sym)
         self.isfunc = inspect.isfunction(sym)
         try: self.sig = signature(sym, eval_str=True)
+        except NameError: self.sig = signature(sym, eval_str=False)
         except (ValueError,TypeError): self.sig = None
         try: self.dm = DocmentText(sym, maxline=maxline, docstring=False)
         except Exception as e:

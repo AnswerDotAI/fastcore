@@ -30,14 +30,13 @@ jobs:
     runs-on: ${{ matrix.os }}-latest
     steps:
     - uses: actions/checkout@v7
-    - name: Set up Python
-      uses: actions/setup-python@v7
+    - name: Set up Python and uv
+      uses: AnswerDotAI/workflows/setup-uv@master
       with:
         python-version: ${{ matrix.py }}
     - name: Install dependencies
       run: |
-        pip install -Uqq "nbdev[exec]>=3.3.32"
-        pip install -e ".[dev]"
+        uv pip install --system -e '.[dev]'
         python -c "import matplotlib.pyplot"
     - name: Run tests
       run: nbdev-test

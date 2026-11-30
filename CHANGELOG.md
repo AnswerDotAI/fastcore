@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.11
+
+### New Features
+
+- Lazy-import asyncio, html, xml.sax.saxutils, configparser, tomllib, and difflib ([#993](https://github.com/AnswerDotAI/fastcore/issues/993))
+
+
 ## 2.3.10
 
 ### New Features

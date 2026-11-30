@@ -67,10 +67,9 @@ from .ansi import strip_ansi
 
 from importlib import import_module
 from functools import wraps
-import string,time,dataclasses,difflib,json,tomllib
+import string,time,dataclasses,json
 from enum import Enum
 from contextlib import contextmanager,ExitStack
-from configparser import ConfigParser
 from datetime import date, datetime, time as dt_time, timezone
 from time import sleep,time,perf_counter
 from os.path import getmtime
@@ -526,12 +525,14 @@ def import_no_init(name):
 # %% ../nbs/03_xtras.ipynb #427dbfbf
 def save_config_file(file, d, **kwargs):
     "Write settings dict to a new config file, or overwrite the existing one."
+    from configparser import ConfigParser
     config = ConfigParser(**kwargs)
     config['DEFAULT'] = d
     config.write(open(file, 'w'))
 
 # %% ../nbs/03_xtras.ipynb #c1e53363
 def read_config_file(file, **kwargs):
+    from configparser import ConfigParser
     config = ConfigParser(**kwargs)
     config.read(file, encoding='utf8')
     return config['DEFAULT']
@@ -551,6 +552,7 @@ def find_file_parents(
 class Config:
     "Reading and writing `ConfigParser` ini files"
     def __init__(self, cfg_path, cfg_name, create=None, save=True, extra_files=None, types=None, **cfg_kwargs):
+        from configparser import ConfigParser
         self.types = types or {}
         cfg_path = Path(cfg_path).expanduser().absolute()
         self.config_path,self.config_file = cfg_path,cfg_path/cfg_name
@@ -663,6 +665,7 @@ def read_json(self:Path, encoding=None, errors=None):
 @patch
 def read_toml(self:Path, encoding='utf-8', errors=None):
     "Same as `read_text` followed by `tomllib.loads`"
+    import tomllib
     return tomllib.loads(self.read_text(encoding=encoding, errors=errors))
 
 # %% ../nbs/03_xtras.ipynb #69a6fa3a
@@ -1280,6 +1283,7 @@ def str_diff(
     names:tuple=None, # Optional `(a_name,b_name)` labels; `---`/`+++` header omitted if None
 )->str: # Unified diff, `''` when equal
     "Unified diff of `a` and `b`"
+    import difflib
     lines = list(difflib.unified_diff(a.splitlines(), b.splitlines(), *(names or ()), n=n, lineterm=''))
     return '\n'.join(lines if names else lines[2:])
 

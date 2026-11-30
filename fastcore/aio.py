@@ -32,7 +32,7 @@ __all__ = ['run_sync', 'iter_sync', 'ctx_sync', 'athreaded', 'maybe_await', 'the
            'enable_async_magics', 'disable_async_magics']
 
 # %% ../nbs/03c_aio.ipynb #7e2193be
-import asyncio,contextvars,threading
+import contextvars,threading
 from collections import deque
 from contextlib import contextmanager
 from functools import wraps
@@ -46,6 +46,7 @@ _loop,_loop_lock = None,threading.Lock()
 
 def _get_loop():
     global _loop
+    import asyncio
     with _loop_lock:
         if _loop is None:
             _loop = asyncio.new_event_loop()
@@ -54,6 +55,7 @@ def _get_loop():
 
 def run_sync(coro):
     "Run coroutine `coro` to completion from sync code and return its result"
+    import asyncio
     loop = _get_loop()
     try: reentrant = asyncio.get_running_loop() is loop
     except RuntimeError: reentrant = False
@@ -90,6 +92,7 @@ def athreaded(f, *, executor=None):
     "Run `f` in a worker thread, awaitably; use as `@athreaded` or `@athreaded(executor=...)`"
     @wraps(f)
     async def _f(*args, **kwargs):
+        import asyncio
         ctx = contextvars.copy_context()
         return await asyncio.get_running_loop().run_in_executor(executor, lambda: ctx.run(f, *args, **kwargs))
     return _f
@@ -181,6 +184,7 @@ async def wait_until(
     sleep:float=0.2, # Seconds between probes
 ):
     "Call `probe` until truthy, returning its first truthy result"
+    import asyncio
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
         if (r := await maybe_await(probe())): return r
@@ -192,11 +196,13 @@ class Debounce:
     "Coalesce a burst of calls into one run of `f`, `wait` secs after calls stop (or `max_wait` secs after they start)"
     def __init__(self, f, wait, max_wait=None, on_error=None):
         store_attr()
+        import asyncio
         self._task,self._pending,self._loop = None,False,None
         try: self._loop = asyncio.get_running_loop()
         except RuntimeError: pass
 
     def __call__(self):
+        import asyncio
         try: loop = asyncio.get_running_loop()
         except RuntimeError:
             if self._loop is None: raise RuntimeError('Debounce must first be called from an async event loop') from None
@@ -215,6 +221,7 @@ class Debounce:
         await maybe_await(self.f())
 
     async def _run(self):
+        import asyncio
         while True:
             delay = min(self._deadline,self._cap) - self._loop.time()
             if delay>0: await asyncio.sleep(delay); continue
@@ -241,13 +248,16 @@ class RingQueue:
     "Bounded async queue that drops the oldest item when full"
     def __init__(self,
         maxlen:int=128 # Maximum number of buffered items before dropping the oldest
-    ): self.q,self.ev = deque(maxlen=maxlen),asyncio.Event()
+    ):
+        import asyncio
+        self.q,self.ev = deque(maxlen=maxlen),asyncio.Event()
     def put_nowait(self, x):
         "Append `x`, evicting the oldest item if full, and wake any waiting consumer"
         self.q.append(x)
         self.ev.set()
     def get_nowait(self):
         "Pop and return the oldest item, or raise `asyncio.QueueEmpty` if empty"
+        import asyncio
         if not self.q: raise asyncio.QueueEmpty()
         return self.q.popleft()
     async def get(self):

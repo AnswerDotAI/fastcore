@@ -292,7 +292,6 @@ __getattr__ = mk_getattr(ft)
 # %% ../nbs/09_xml.ipynb #d6b837e2
 from collections.abc import Iterator
 from keyword import iskeyword
-from xml.sax.saxutils import escape as xml_escape, quoteattr
 
 
 # %% ../nbs/09_xml.ipynb #8cb06993
@@ -350,6 +349,7 @@ class XML:
 # %% ../nbs/09_xml.ipynb #642fc6f0
 @patch
 def _render(self:XML, inherited, output):
+    from xml.sax.saxutils import escape as xml_escape, quoteattr
     output.append(f'<{self.tag}')
     for prefix, uri in self.ns.items():
         if inherited.get(prefix) != uri:

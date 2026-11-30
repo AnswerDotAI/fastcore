@@ -291,7 +291,7 @@ def gen(func, seq, cond=ret_true):
 
 # %% ../nbs/01_basics.ipynb #a0bb26d6
 def chunked(it, chunk_sz=None, drop_last=False, n_chunks=None, pad=False, pad_val=None):
-    "Return batches from iterator `it` of size `chunk_sz` (or return `n_chunks` total)"
+    "Yield lists of up to `chunk_sz` items, or derive the batch size from `len(it)` and `n_chunks`"
     assert bool(chunk_sz) ^ bool(n_chunks)
     if n_chunks: chunk_sz = max(math.ceil(len(it)/n_chunks), 1)
     if not isinstance(it, Iterator): it = iter(it)

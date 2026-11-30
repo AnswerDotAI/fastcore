@@ -20,7 +20,7 @@ from .meta import *
 from .xtras import *
 from functools import wraps
 
-import concurrent.futures,time
+import concurrent.futures,inspect,time
 from multiprocessing import Manager,get_context
 from threading import Thread,Lock
 
@@ -159,24 +159,33 @@ def _report_exc(t, on_err=None, skip=None):
     if on_err: on_err(exc)
     else: traceback.print_exception(exc)
 
+def _is_async_fn(f):
+    while isinstance(f, partial): f = f.func
+    return inspect.iscoroutinefunction(f) or (not isinstance(f, type) and inspect.iscoroutinefunction(getattr(f, '__call__', None)))
+
 async def parallel_async_gen(f, items, *args, n_workers=16, pause=0,
     timeout=None, return_exceptions=False, cancel_on_exit=True, **kwargs):
     "Yield `(index,result)` pairs as `f` applied to each of `items` completes, in completion order"
     import asyncio
-    semaphore = asyncio.Semaphore(n_workers)
+    if n_workers < 1: raise ValueError(f'`n_workers` must be >= 1, got {n_workers}')
+    semaphore,is_async,stopped = asyncio.Semaphore(n_workers),_is_async_fn(f),False
     async def limited_task(i, item):
+        nonlocal stopped
         if pause: await asyncio.sleep(i * pause)
         async with semaphore:
-            coro = f(item, *args, **kwargs) if asyncio.iscoroutinefunction(f) else asyncio.to_thread(f, item, *args, **kwargs)
+            if stopped: raise asyncio.CancelledError
+            coro = f(item, *args, **kwargs) if is_async else asyncio.to_thread(f, item, *args, **kwargs)
             try: return i, (await asyncio.wait_for(coro, timeout) if timeout else await coro)
-            except Exception as e:
-                if return_exceptions: return i, e
+            except BaseException as e:
+                if return_exceptions and isinstance(e, Exception): return i, e
+                if cancel_on_exit: stopped = True
                 raise
     tasks = [asyncio.ensure_future(limited_task(i, o)) for i,o in enumerate(items)]
     try:
         for t in asyncio.as_completed(tasks): yield await t
     finally:
         if cancel_on_exit:
+            stopped = True
             for t in tasks: t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
         else:

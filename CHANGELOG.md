@@ -2,6 +2,17 @@
 
 <!-- do not remove -->
 
+## 2.3.12
+
+### New Features
+
+- Raise AttributeError directly in `__getattr__` instead of calling super().`__getattr__` ([#994](https://github.com/AnswerDotAI/fastcore/issues/994))
+
+### Bugs Squashed
+
+- Fix `parallel_async_gen` async detection, `n_workers` validation, and early cancellation ([#991](https://github.com/AnswerDotAI/fastcore/pull/991)), thanks to [@ncoop57](https://github.com/ncoop57)
+
+
 ## 2.3.11
 
 ### New Features

@@ -39,36 +39,41 @@ Base URL: https://fastcore.fast.ai/
 
 ## Docs
 
-- [fastcore.script](script.html.md): Creates a CLI from a Python function decorated with `call_parse`.
-- [fastcore.foundation](foundation.html.md): The `L` class and helpers for it
-- [fastcore.aio](aio.html.md): Bridging async and sync code: `run_sync`, `iter_sync`, `ctx_sync`, `athreaded`, `maybe_await`, and `then`, plus `Debounce` for coalescing bursts of calls and `RingQueue` for bounded drop-oldest async queues
+- [fastcore.script](script.md): Creates a CLI from a Python function decorated with `call_parse`.
+- [fastcore.foundation](foundation.md): The `L` class and helpers for it
+- [fastcore.aio](aio.md): Bridging async and sync code: `run_sync`, `iter_sync`, `ctx_sync`, `athreaded`, `maybe_await`, and `then`, plus `Debounce` for coalescing bursts of calls and `RingQueue` for bounded drop-oldest async queues
 - [fastcore.editskill](llms-editskill.txt): Text, file, cell, and notebook editing from `fastcore.tools` and `fastcore.nbio`, plus the conventions the whole fastai editing toolkit follows. Read this before working with the editing tools in any package that shares them.
-- [A tour of fastcore](tour.html.md)
+- [A tour of fastcore](tour.md)
 
 ## API
 
-- [fastcore.test](test.html.md): Helper functions to quickly write tests in notebooks
-- [fastcore.basics](basics.html.md): Basic functionality used in the fastai library
-- [fastcore.xtras](xtras.html.md): Utility functions used in the fastai library
-- [fastcore.parallel](parallel.html.md): Threading and multiprocessing functions
-- [fastcore.net](net.html.md): Network, HTTP, and URL functions
-- [fastcore.diff](diff.html.md): Line and word differences between plain-text sources.
-- [fastcore.docments](docments.html.md): Document parameters using comments.
-- [fastcore.meta](meta.html.md): Metaclasses
-- [fastcore.apisurface](apisurface.html.md): Signatures, documentation and grouped namespaces for generated API clients
-- [fastcore.xdg](xdg.html.md): XDG Base Directory Specification helpers.
-- [fastcore.style](style.html.md): Fast styling for friendly CLIs.
-- [fastcore.xml](xml.html.md): Concise HTML generation and namespace-aware XML construction.
-- [fastcore.py2pyi](py2pyi.html.md): Generate `.pyi` stubs for wildcard imports, `@patch`, and `@delegates`
-- [External modules](external.html.md)
-- [fastcore.tools](tools.html.md): Text and file editing primitives shared by the fastai editing tools
-- [fastcore.nbio](nbio.html.md): Reading, writing, and running Jupyter notebooks
-- [fastcore.funccall](funccall.html.md): Generate JSON schemas from Python functions, call functions from LLM tool-use requests, and convert schemas back to callables
-- [fastcore.pyparse](pyparse.html.md): Structured static views of Python modules, definitions, docstrings, literals, and `@patch` targets.
-- [fastcore.project](project.html.md): Project and package discovery, generated Python module variables, and version reading, writing, and bumping.
+- [fastcore.test](test.md): Helper functions to quickly write tests in notebooks
+- [fastcore.basics](basics.md): Basic functionality used in the fastai library
+- [fastcore.xtras](xtras.md): Utility functions used in the fastai library
+- [fastcore.parallel](parallel.md): Threading and multiprocessing functions
+- [fastcore.net](net.md): Network, HTTP, and URL functions
+- [fastcore.diff](diff.md): Line and word differences between plain-text sources.
+- [fastcore.docments](docments.md): Document parameters using comments.
+- [fastcore.meta](meta.md): Metaclasses
+- [fastcore.apisurface](apisurface.md): Signatures, documentation and grouped namespaces for generated API clients
+- [fastcore.xdg](xdg.md): XDG Base Directory Specification helpers.
+- [fastcore.style](style.md): Fast styling for friendly CLIs.
+- [fastcore.xml](xml.md): Concise HTML generation and namespace-aware XML construction.
+- [fastcore.py2pyi](py2pyi.md): Generate `.pyi` stubs for wildcard imports, `@patch`, and `@delegates`
+- [External modules](external.md)
+- [fastcore.tools](tools.md): Text and file editing primitives shared by the fastai editing tools
+- [fastcore.nbio](nbio.md): Reading, writing, and running Jupyter notebooks
+- [fastcore.funccall](funccall.md): Generate JSON schemas from Python functions, call functions from LLM tool-use requests, and convert schemas back to callables
+- [fastcore.pyparse](pyparse.md): Structured static views of Python modules, definitions, docstrings, literals, and `@patch` targets.
+- [fastcore.project](project.md): Project and package discovery, generated Python module variables, and version reading, writing, and bumping.
+- [fastcore.ansi](ansi.md): Filters for processing ANSI colors.
+- [fastcore.docscrape](docscrape.md): Parse numpy-style docstrings
+- [fastcore.imghdr](imghdr.md): Recognize image file formats based on their first few bytes.
+- [fastcore.imports](imports.md)
+- [fastcore.shutil](shutil.md)
 
 ## Resources
 
 - [fastcore: an underrated Python library](https://gist.githubusercontent.com/hamelsmu/ea9e0519d9a94a4203bcc36043eb01c5/raw/6c0c96a2823d67aecc103206d6ab21c5dcd520a/fastcore:_an_underrated_python_library.md): External tour of fastcore features
 
-<!-- Generated by pyskills-llms; edit fastcore/skill.py, not this file -->
+<!-- Generated by octavo-llms; edit fastcore/skill.py, not this file -->

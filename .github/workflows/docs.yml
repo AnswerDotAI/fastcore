@@ -1,17 +1,22 @@
-name: Deploy to GitHub Pages
-
-on:
+name: Docs
+'on':
   push:
     branches:
-      - main
+    - main
   workflow_dispatch:
-
-env:
-  OBJC_DISABLE_INITIALIZE_FORK_SAFETY: YES
-
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
 jobs:
   deploy:
-    name: Deploy to GitHub Pages
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.docs.outputs.page_url }}
     steps:
-    - uses: AnswerDotAI/workflows/quarto-ghp3@master
+    - id: docs
+      uses: AnswerDotAI/workflows/octavo-docs@master

@@ -29,16 +29,9 @@ jobs:
             shell: "/bin/bash"
     runs-on: ${{ matrix.os }}-latest
     steps:
-    - uses: actions/checkout@v7
-    - name: Set up Python and uv
-      uses: AnswerDotAI/workflows/setup-uv@master
+    - uses: AnswerDotAI/workflows/ship-ci@master
       with:
         python-version: ${{ matrix.py }}
-    - name: Install dependencies
-      run: |
-        uv pip install --system -e '.[dev]'
-        python -c "import matplotlib.pyplot"
-    - name: Run tests
-      run: nbdev-test
+        setup: python -c "import matplotlib.pyplot"
       env:
-        SHELL:  ${{ matrix.shell }}
+        SHELL: ${{ matrix.shell }}

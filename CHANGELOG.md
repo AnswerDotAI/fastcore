@@ -2,6 +2,17 @@
 
 <!-- do not remove -->
 
+## 2.3.13
+
+### New Features
+
+- Support saved directives in does_cell_eval, shorten console_help, and migrate to fastship ([#998](https://github.com/AnswerDotAI/fastcore/pull/998)), thanks to [@jph00](https://github.com/jph00)
+
+### Bug Fixes
+
+- Make parallel_async_gen early-exit test deterministic ([#995](https://github.com/AnswerDotAI/fastcore/pull/995)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.12
 
 ### New Features

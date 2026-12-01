@@ -435,7 +435,7 @@ def __str__(self:DocmentText):
         return (f"class {o.__name__}({bases}):" if bases else f"class {o.__name__}:") + docstr
     is_inst = _callable_instance(o)
     async_ = inspect.iscoroutinefunction(o) or (is_inst and inspect.iscoroutinefunction(o.__call__))
-    prefix = 'async def' if async_ else 'def'
+    prefix = 'class' if isclass(o) else 'async def' if async_ else 'def'
     nm = f'{type(o).__name__}.__call__' if is_inst and not hasattr(o, '__name__') else get_name(o)
     if (sig := _clean_text_sig(o)) and not self.params: sig_str = f"{prefix} {sig}"
     else: sig_str = _fmt_sig(nm, self.params, self._ret_str, self.maxline, prefix=prefix)

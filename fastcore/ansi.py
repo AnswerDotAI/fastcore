@@ -4,7 +4,6 @@
 # Modifications by Jeremy Howard.
 
 import re
-from html import escape
 
 __all__ = ["strip_ansi", "ansi2html", "ansi2latex"]
 
@@ -180,6 +179,7 @@ def _ansi2anything(text, converter):
 
 def ansi2html(text):
     "Convert ANSI colors to HTML colors."
+    from html import escape
     text = escape(strip_terminal_queries(text))
     return _ansi2anything(text, _htmlconverter)
 

@@ -2,6 +2,169 @@
 
 <!-- do not remove -->
 
+## 2.3.13
+
+### New Features
+
+- Support saved directives in does_cell_eval, shorten console_help, and migrate to fastship ([#998](https://github.com/AnswerDotAI/fastcore/pull/998)), thanks to [@jph00](https://github.com/jph00)
+
+### Bug Fixes
+
+- Make parallel_async_gen early-exit test deterministic ([#995](https://github.com/AnswerDotAI/fastcore/pull/995)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.12
+
+### New Features
+
+- Raise AttributeError directly in `__getattr__` instead of calling super().`__getattr__` ([#994](https://github.com/AnswerDotAI/fastcore/issues/994))
+
+### Bugs Squashed
+
+- Fix `parallel_async_gen` async detection, `n_workers` validation, and early cancellation ([#991](https://github.com/AnswerDotAI/fastcore/pull/991)), thanks to [@ncoop57](https://github.com/ncoop57)
+
+
+## 2.3.11
+
+### New Features
+
+- Lazy-import asyncio, html, xml.sax.saxutils, configparser, tomllib, and difflib ([#993](https://github.com/AnswerDotAI/fastcore/issues/993))
+
+
+## 2.3.10
+
+### New Features
+
+- Cap word-diff tokens and skip whitespace-only anchors; fall back to `eval_str`=False on NameError in docments ([#992](https://github.com/AnswerDotAI/fastcore/issues/992))
+
+
+## 2.3.9
+
+### New Features
+
+- Add `md_blocks`, `md_unwrap`, and MdBlock to xtras and use `md_blocks` in docments ([#989](https://github.com/AnswerDotAI/fastcore/issues/989))
+
+
+## 2.3.7
+
+### New Features
+
+- Unwrap `_update_func` docstring in py2pyi ([#988](https://github.com/AnswerDotAI/fastcore/issues/988))
+
+
+## 2.3.6
+
+### New Features
+
+- Add `toml_val`, `dumps_toml`, and Path.`write_toml`; fix docments for object.`__init__` classes and render descriptors as properties ([#987](https://github.com/AnswerDotAI/fastcore/issues/987))
+
+
+## 2.3.5
+
+### New Features
+
+- Walk dataclass MRO in docments to inherit base field comments and handle missing dataclass source ([#986](https://github.com/AnswerDotAI/fastcore/issues/986))
+
+
+## 2.3.4
+
+### New Features
+
+- Remove TOML helpers and `find_marker` from project, add pred to `find_file_parents`, and refine frontmatter and fence parsing ([#985](https://github.com/AnswerDotAI/fastcore/issues/985))
+
+
+## 2.3.3
+
+### New Features
+
+- Add `md_sub`, pass filenames to ast.parse in pyparse/nbio, refactor version helpers via `set_py_var`, and handle CRLF frontmatter ([#984](https://github.com/AnswerDotAI/fastcore/issues/984))
+
+
+## 2.3.2
+
+### New Features
+
+- Add `set_py_var` to fastcore.project ([#983](https://github.com/AnswerDotAI/fastcore/issues/983))
+
+
+## 2.3.1
+
+### New Features
+
+- Add fastcore.project helpers for TOML editing, project/package discovery, and versioning, plus Path.`read_toml` and `write_if_changed` ([#982](https://github.com/AnswerDotAI/fastcore/issues/982))
+
+
+## 2.3.0
+
+### New Features
+
+- Remove py310 support ([#981](https://github.com/AnswerDotAI/fastcore/issues/981))
+
+
+## 2.2.50
+
+### New Features
+
+- Add fastcore.pyparse and fastcore.skill; refactor docments and py2pyi to use pyparse ([#980](https://github.com/AnswerDotAI/fastcore/issues/980))
+
+
+## 2.2.49
+
+### New Features
+
+- Add RingQueue bounded drop-oldest async queue to fastcore.aio ([#979](https://github.com/AnswerDotAI/fastcore/issues/979))
+
+
+## 2.2.48
+
+### New Features
+
+- Add `from_data_url` to parse base64 data URLs into (data, mime) tuples ([#978](https://github.com/AnswerDotAI/fastcore/issues/978))
+
+
+## 2.2.47
+
+### New Features
+
+- Add `to_data_url` and support bytearray/memoryview in `detect_mime` ([#977](https://github.com/AnswerDotAI/fastcore/issues/977))
+
+
+## 2.2.46
+
+### Bugs Squashed
+
+- Handle None metadata and nbdev values in nbio directives ([#976](https://github.com/AnswerDotAI/fastcore/issues/976))
+
+
+## 2.2.45
+
+### New Features
+
+- Add fastcore.diff module with `diff_lines` for word-level refined line diffs and `source_diff` for unified diffs with final-newline markers ([#975](https://github.com/AnswerDotAI/fastcore/issues/975))
+
+
+## 2.2.44
+
+### New Features
+
+- Default parallel to fork start method on all POSIX platforms, not just macOS ([#972](https://github.com/AnswerDotAI/fastcore/issues/972))
+
+
+## 2.2.43
+
+### Bugs Squashed
+
+- Fix Path.delete to handle broken symlinks and remove symlinks to dirs without deleting their target contents ([#971](https://github.com/AnswerDotAI/fastcore/issues/971))
+- Skip comment tokenization in docments when no parameter locations are found ([#970](https://github.com/AnswerDotAI/fastcore/issues/970))
+
+
+## 2.2.42
+
+### New Features
+
+- `parallel_async`: each task that fails after the first prints its traceback when it fails ([#969](https://github.com/AnswerDotAI/fastcore/issues/969))
+
+
 ## 2.2.41
 
 ### New Features

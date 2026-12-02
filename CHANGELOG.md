@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.14
+
+### New Features
+
+- Recognize ship_export() and [tool.fastship] lib-path in nbio and project helpers ([#999](https://github.com/AnswerDotAI/fastcore/pull/999)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.13
 
 ### New Features

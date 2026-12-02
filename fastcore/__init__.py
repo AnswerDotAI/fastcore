@@ -31,28 +31,10 @@ test_eq(x.unique(), [1,2,3,4,5])
 
 ## Tutorials
 
-- [Quick tour](https://fastcore.fast.ai/tour.html.md): A quick tour of a few highlights from fastcore.
-- [fastcore: an underrated Python library](https://gist.githubusercontent.com/hamelsmu/ea9e0519d9a94a4203bcc36043eb01c5/raw/6c0c96a2823d67aecc103206d6ab21c05dcd520a/fastcore:_an_underrated_python_library.md): A tour of some of the features of fastcore.
-- [API list](https://fastcore.fast.ai/apilist.txt): A succinct list of all functions and methods in fastcore.
+- [Quick tour](https://fastcore.fast.ai/tour.md): A quick tour of a few highlights from fastcore.
+- [fastcore: an underrated Python library](https://gist.githubusercontent.com/hamelsmu/ea9e0519d9a94a4203bcc36043eb01c5/raw/6c0c96a2823d67aecc103206d6ab21c05dcd520a/fastcore:_an_underrated_python_library.md): A tour of some of the features of fastcore."""
 
-Modules:
+__version__ = "2.3.14"
 
-- `fastcore.aio`: Bridging async and sync code: `run_sync`, `iter_sync`, `ctx_sync`, `athreaded`, `maybe_await`, and `then`, plus `Debounce` for coalescing bursts of calls
-- `fastcore.apisurface`: Signatures, documentation and grouped namespaces for generated API clients
-- `fastcore.basics`: Basic functionality used in the fastai library
-- `fastcore.docments`: Document parameters using comments.
-- `fastcore.editskill`: Text, file, cell, and notebook editing from `fastcore.tools` and `fastcore.nbio`, plus the conventions the whole fastai editing toolkit follows. Read this before working with the editing tools in any package that shares them.
-- `fastcore.foundation`: The `L` class and helpers for it
-- `fastcore.meta`: Metaclasses
-- `fastcore.nbio`: Reading, writing, and running Jupyter notebooks
-- `fastcore.net`: Network, HTTP, and URL functions
-- `fastcore.parallel`: Threading and multiprocessing functions
-- `fastcore.script`: Creates a CLI from a Python function decorated with `call_parse`.
-- `fastcore.style`: Fast styling for friendly CLIs.
-- `fastcore.test`: Helper functions to quickly write tests in notebooks
-- `fastcore.tools`: Text and file editing primitives shared by the fastai editing tools
-- `fastcore.xdg`: XDG Base Directory Specification helpers.
-- `fastcore.xml`: Concise HTML generation and namespace-aware XML construction.
-- `fastcore.xtras`: Utility functions used in the fastai library"""
 
-__version__ = "2.2.42"
+

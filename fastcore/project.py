@@ -58,7 +58,8 @@ def find_pkg_path(
     "Locate the Python package directory under `root` from `pyproject.toml` config or standard layouts"
     root = Path(root)
     if data is None: data = (root/'pyproject.toml').read_toml() if (root/'pyproject.toml').exists() else {}
-    if (lp := nested_idx(data, 'tool', 'nbdev', 'lib_path')) and (root/lp/'__init__.py').exists(): return root/lp
+    for sec,k in (('fastship','lib-path'), ('fastship','lib_path'), ('nbdev','lib_path')):
+        if (lp := nested_idx(data, 'tool', sec, k)) and (root/lp/'__init__.py').exists(): return root/lp
     bases = [o for o in _pkg_bases(root, data) if o.exists()]
     def _top(name): return (b/name for b in bases if (b/name/'__init__.py').exists())
     if pkg:

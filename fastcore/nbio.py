@@ -910,7 +910,7 @@ def fm_default_eval(fm, default_eval:bool=True):
 def does_cell_eval(cell, default:bool, directives=None):
     "Does this cell run? Use its eval directive (from saved `directives` when supplied), else `default`; tagged skip-execution cells never run."
     if 'skip-execution' in getattr(cell, 'metadata', {}).get('tags', []): return False
-    if 'nbdev_export'+'(' in cell.source: return False
+    if any(k+'(' in cell.source for k in ('nbdev_export', 'ship_export')): return False
     v = cell.directive('eval') if directives is None else directives.get('eval')
     if v in ('','true','True'): return True  # '' covers bare `#| eval` and `eval: true`, which parse identically
     if v in ('false','False'): return False

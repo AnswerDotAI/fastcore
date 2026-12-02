@@ -15,7 +15,7 @@ def main(
     print(msg.upper() if upper else msg)
 ```
 
-Copy that into a file and run it, and you get a CLI with help, defaults, and error handling, with no `if __name__ == "__main__"` or argument parsing code:
+`call_parse` provides argument parsing, help, defaults and error handling. Copy the example into a file and run it without adding an `if __name__ == "__main__"` block:
 
 ```
 $ examples/test_fastcore.py --help
@@ -31,11 +31,11 @@ options:
   --upper     Convert to uppercase? (default: False)
 ```
 
-The function is still a plain Python function too, so it can also be called normally, e.g from a REPL such as Jupyter.
+You can also call the function normally from Python, including in a Jupyter notebook.
 
 ## Annotated params
 
-For `argparse` features that docments can't express, use `typing.Annotated` type hints instead of plain types:
+Use `typing.Annotated` for `argparse` options that docments can't express:
 
 ```python
 from fastcore.script import *
@@ -47,41 +47,63 @@ def main(msg:Annotated[str, "The message"],
     print(msg.upper() if upper else msg)
 ```
 
-The first element of `Annotated` is the parameter's type, and the first string in its metadata is its help. A `dict` in the metadata passes extra arguments to argparse: its keys can be `opt`, `action`, `nargs`, `const`, `choices`, `required`, and `version`. All but `opt` go straight to `add_argument`; `opt` is a bool that overrides whether the param is a flag or positional, which is normally inferred from whether it has a default.
+The first element is the parameter's type. The first string in its metadata provides help text. Add a metadata dictionary to set `action`, `nargs`, `const`, `choices`, `required` or `version` arguments for `argparse.add_argument`.
+
+The dictionary also accepts `opt`. Set it to `True` for a flag or `False` for a positional parameter. Without `opt`, parameters with defaults become flags.
 
 ## Short flags
 
-A capital letter in a parameter name declares a short flag: the capitalized letter becomes the short spelling and the lowercased name the long one, so `Resume:int=None` gets both `-r` and `--resume`. The capital can be any letter (`sUggest:str=None` gives `-u/--suggest`), only the first capital counts, and names without capitals get a long flag only. Since the flags are lowercased, the parameter's actual name keeps its capital -- so a Python caller writes `main(Resume=3)`, which usefully advertises that it's invoking a CLI entry point. Positional (default-less) parameters have no flags, so capitals there are left alone.
+The first capital letter in an optional parameter's name declares a short flag:
+
+- `Resume:int=None` gives `-r` and `--resume`.
+- `sUggest:str=None` gives `-u` and `--suggest`.
+- Names without capitals have only a long flag.
+
+Long flags use lowercase and hyphens, such as `--cache-dir` for `cache_dir`. Python calls keep the parameter's spelling, such as `main(Resume=3)`. Positional parameters have no flags and keep their names unchanged.
 
 ## Positional params
 
-Parameters without a default are positional, and the rest are flags. Pass `pos` to `call_parse` (or to `anno_parser`) to keep named parameters positional even when they have a default, in which case they are optional on the command line and take the default when omitted. Command line order follows the signature, not the order of the names in `pos`. Naming a bool parameter in `pos` raises, since a flag takes no value.
+Parameters without defaults are positional. Other parameters become flags. `*args` accepts zero or more positional values. Parameters after it are flags. CLI calls ignore `**kwargs`.
+
+Pass parameter names in `pos` to `call_parse` or `anno_parser` to keep them positional even with defaults. Omitted values use those defaults. Command-line order follows the signature, regardless of the order in `pos`. A boolean flag cannot appear in `pos` because it takes no value.
 
 ## Param types
 
 A `bool` parameter is a `store_true` flag defaulting to `False`. If its default is `True` it becomes a `--no-` prefixed `store_false` flag instead, so passing the flag turns it off. Use `bool_arg` as the type when you want an explicit `--flag true|false` argument that honors its default.
 
+`argparse` normally repeats an option's name as its value placeholder, such as `--path PATH`. Here help shows the type instead, such as `--path (str)`.
+
+`anno2str` formats the type name. It displays `Path` as `path`. Unions list each type once and omit `str` when `path` is present. For example, `Path|str` displays as `path`.
+
+Enums show their choices as `{choice,...}`. Positional parameters show their names.
+
 Union types such as `int|str` try each type in turn, and `enum` types such as those from `str_enum` become argparse choices.
+
+`parse_cli` is the argument-handling half of a `call_parse` run. It parses `sys.argv` for `func`. It returns the positional arguments, the keyword arguments, and whether `--pdb` was passed. `call_parse` then calls `func` with them. Use `parse_cli` to write a decorator that reads arguments as `call_parse` does and runs `func` some other way. [warmpy](https://github.com/AnswerDotAI/warmpy) runs it in a warm background process.
 
 ## The CLI entry point
 
-The decorated function is always the CLI entry point, and only the entry point gets `sys.argv`: argv is parsed when the function's file is run directly (`python foo.py`, `python -m foo`, or `%run foo.py`), or when it's called with no arguments from the top-level body of a directly-run file (which is how console script wrappers invoke it). Every other call is a plain Python call that ignores argv, whether from a notebook, the REPL, another function, or another `call_parse` function.
+`call_parse` parses `sys.argv` when you run the function's file directly with `python foo.py`, `python -m foo` or `%run foo.py`. It also parses arguments on a zero-argument call from the top-level body of a directly run file. Console-script wrappers use this form.
 
-Use the `nested` keyword argument to create nested parsers, where earlier parsers consume only their known args from `sys.argv` before later parsers are used. This is useful to create one command line application that executes another. For example:
+Calls from a notebook, REPL or another function are ordinary Python calls. This includes calls from another `call_parse` function.
+
+CLI calls return integers, including booleans, as exit codes. They discard other return values. Python calls preserve return values. Raise `CliError` to report an error message to CLI users.
+
+Set `nested=True` when one CLI launches another. The outer parser removes the arguments it recognizes from `sys.argv`, leaving the rest for the inner CLI:
 
 ```sh
 myrunner --keyword 1 script.py -- <script.py args>
 ```
 
-A separating `--` after the first application's args is recommended though not always required, otherwise args may be parsed in unexpected ways. For example:
+`--` is optional in some invocations. Use it to separate the applications' arguments and avoid cases such as:
 
 ```sh
 myrunner script.py -h
 ```
 
-would display `myrunner`'s help and not `script.py`'s.
+`myrunner` handles `-h` here instead of passing it to `script.py`.
 
-A function usable both from the command line and from Python can call `is_cli` to tell which way it was invoked, e.g. returning a value to Python callers but printing it (or exiting with an error code) when run as a CLI:
+Use `is_cli` to distinguish CLI execution from Python calls. Here the CLI prints a result that Python callers receive as a return value:
 
 ```python
 @call_parse
@@ -93,14 +115,27 @@ def sum_args(a:int=0, b:int=0):
 test_eq(sum_args(1,2), 3)  # Python call: returns the value, prints nothing
 ```
 
-Docs: https://fastcore.fast.ai/script.html.md"""
+Raise `CliError` when a command cannot continue. CLI execution prints its message to stderr and exits with status 1. Python callers can catch the exception:
 
-# AUTOGENERATED! DO NOT EDIT! File to edit: ../nbs/06_script.ipynb.
+```python
+@call_parse
+def show(fname:str=None):
+    "Print `fname`"
+    if fname is None: raise CliError("fname is required")
+    print(fname)
+
+with expect_fail(CliError, contains='fname is required'): show()
+```
+
+Docs: https://fastcore.fast.ai/script.md"""
+
+# AUTOGENERATED! DO NOT EDIT! File to edit: ../ship/06_script.ipynb.
 
 # %% auto #0
-__all__ = ['store_true', 'store_false', 'bool_arg', 'anno_parser', 'args_from_prog', 'set_ctx', 'call_parse', 'is_cli']
+__all__ = ['store_true', 'store_false', 'bool_arg', 'anno2str', 'anno_parser', 'args_from_prog', 'set_ctx', 'parse_cli',
+           'call_parse', 'is_cli', 'CliError']
 
-# %% ../nbs/06_script.ipynb #8a36db98
+# %% #8a36db98
 import inspect,argparse,shutil,types,asyncio,importlib.metadata
 
 from functools import wraps,partial
@@ -109,23 +144,23 @@ from .utils import *
 from .docments import docments, ann_parts
 from typing import get_origin, get_args, Union
 
-# %% ../nbs/06_script.ipynb #5bf7ac6c
+# %% #5bf7ac6c
 def store_true():
     "Placeholder annotation type for a `store_true` argparse action"
     pass
 
-# %% ../nbs/06_script.ipynb #e2798370
+# %% #e2798370
 def store_false():
     "Placeholder annotation type for a `store_false` argparse action"
     pass
 
-# %% ../nbs/06_script.ipynb #69d525bc
+# %% #69d525bc
 def bool_arg(v):
     "Annotation type giving `bool` behavior for CLI args"
     return str2bool(v)
 
-# %% ../nbs/06_script.ipynb #6785a783
-def _arg_kw(k, anno, doc, default, extra):
+# %% #6785a783
+def _arg_kw(k, anno, doc, default, extra, mv=None):
     "CLI arg name and `add_argument` kwargs for param `k`"
     extra = dict(extra)
     action,d = extra.get('action'),extra.pop('default', default)
@@ -138,7 +173,7 @@ def _arg_kw(k, anno, doc, default, extra):
         else: action,d = 'store_true',False
     if action=='version':
         if 'version' not in extra and d is not inspect.Parameter.empty: extra['version'] = d
-        return f'--{k}', {'help':doc or '', **extra}
+        return f'--{k.replace("_", "-")}', {'help':doc or '', **extra}
     kw = {}
     if action and 'action' not in extra: kw['action'] = action
     if anno is not None:
@@ -146,22 +181,25 @@ def _arg_kw(k, anno, doc, default, extra):
         if isinstance(anno,type) and issubclass(anno,enum.Enum): kw['choices'] = list(anno)
     if d is not inspect.Parameter.empty and d is not None: kw['default'] = d
     if opt is None: opt = d is not inspect.Parameter.empty
-    kw['help'] = (doc or '') + (f" (default: {kw['default']})" if 'default' in kw else '')
+    if mv and opt and 'type' in kw and 'choices' not in kw and 'choices' not in extra: kw['metavar'] = f'({mv})'
+    dshow = repr(d) if isinstance(d,str) and not d.strip() else d
+    kw['help'] = (doc or '') + (f" (default: {dshow})" if 'default' in kw else '')
     if negated: kw['dest'] = k
     name = f'no-{k}' if negated else k
+    if opt: name = name.replace('_', '-')
     short = first(c for c in k if c.isupper()) if opt else None
     if short is None: return f"{'--' if opt else ''}{name}", {**kw, **extra}
     kw['dest'] = k  # flags are lowercased, so argparse's derived dest would drop the capital
     return (f'-{short.lower()}', f'--{name.lower()}'), {**kw, **extra}
 
-# %% ../nbs/06_script.ipynb #cceb4486
+# %% #cceb4486
 class _HelpFormatter(argparse.HelpFormatter):
     def __init__(self, prog, indent_increment=2):
         cols = shutil.get_terminal_size((120,30))[0]
         super().__init__(prog, max_help_position=cols//2, width=cols, indent_increment=indent_increment)
     def _expand_help(self, action): return self._get_help_string(action)
 
-# %% ../nbs/06_script.ipynb #2259c093
+# %% #2259c093
 def _is_union(t): return get_origin(t) in (Union, types.UnionType) if hasattr(types, 'UnionType') else get_origin(t) is Union
 
 def _union_parser(types):
@@ -179,7 +217,19 @@ def _union_type(t):
     if not _is_union(t): return None
     return _union_parser(get_args(t))
 
-# %% ../nbs/06_script.ipynb #347edc5a
+# %% #e7d31e68
+def anno2str(t):
+    "Display name for CLI annotation `t`, e.g. for an argparse metavar"
+    if t is None: return None
+    if _is_union(t):
+        nms = dict.fromkeys(anno2str(o) for o in get_args(t) if o is not type(None))
+        if 'path' in nms: nms.pop('str', None)
+        return '|'.join(nms)
+    if isinstance(t,type) and issubclass(t,Path): return 'path'
+    if t is bool_arg: return 'bool'
+    return getattr(t, '__name__', str(t))
+
+# %% #347edc5a
 def _pkg_version(func):
     "`name version` of the top-level package defining `func`, or None if it has no version"
     pkg = func.__module__.split('.')[0]
@@ -190,24 +240,29 @@ def _pkg_version(func):
         except importlib.metadata.PackageNotFoundError: return None
     return f'{pkg} {ver}'
 
-# %% ../nbs/06_script.ipynb #5e5bea67
+# %% #5e5bea67
 def anno_parser(func, prog:str=None, pos:list=None):
     "Look at params (with type/docments/`Annotated` annotations) in func and return an `ArgumentParser`"
     p = argparse.ArgumentParser(description=func.__doc__, prog=prog, formatter_class=_HelpFormatter, epilog=_pkg_version(func))
     for k,v in docments(func, full=True, returns=False, eval_str=True).items():
+        if v.kind is inspect.Parameter.VAR_KEYWORD: continue
         anno,meta = ann_parts(v.anno)
         extra = next((o for o in meta if isinstance(o,dict)), {})
-        if pos and k in pos:
+        if v.kind is inspect.Parameter.VAR_POSITIONAL:
+            if anno in (bool,store_true,store_false): raise ValueError(f"variadic param {k!r} can't be a bool: a flag takes no value")
+            extra = merge({'opt':False, 'nargs':'*'}, extra)
+        elif pos and k in pos:
             if anno in (bool,store_true,store_false): raise ValueError(f"positional param {k!r} can't be a bool: a flag takes no value")
             extra = merge({'opt':False}, {'nargs':'?'} if v.default is not inspect.Parameter.empty else {}, extra)
+        mv = anno2str(anno)
         anno = _union_type(anno) or anno
-        name,kw = _arg_kw(k, anno, v.docment, v.default, extra)
+        name,kw = _arg_kw(k, anno, v.docment, v.default, extra, mv)
         p.add_argument(*tuplify(name), **kw)
     p.add_argument(f"--pdb", help=argparse.SUPPRESS, action='store_true')
     p.add_argument(f"--xtra", help=argparse.SUPPRESS, type=str)
     return p
 
-# %% ../nbs/06_script.ipynb #75e8a419
+# %% #75e8a419
 def args_from_prog(func, prog):
     "Extract args from `prog`"
     if prog is None or '#' not in prog: return {}
@@ -222,18 +277,18 @@ def args_from_prog(func, prog):
         if t: args[k] = t(v)
     return args
 
-# %% ../nbs/06_script.ipynb #42c8e85f
+# %% #42c8e85f
 from contextvars import ContextVar
 from contextlib import contextmanager
 
-# %% ../nbs/06_script.ipynb #e4537112
+# %% #e4537112
 @contextmanager
 def set_ctx(cv, val=True):
     token = cv.set(val)
     try: yield
     finally: cv.reset(token)
 
-# %% ../nbs/06_script.ipynb #fc816498
+# %% #fc816498
 def _is_script_run(frame):
     "True if `frame` is the top-level body of a file being run directly (`python foo.py`, `python -m foo`, or `%run foo.py`)"
     if not frame or frame.f_locals is not frame.f_globals: return False
@@ -241,21 +296,40 @@ def _is_script_run(frame):
     if g.get('__name__')!='__main__' or not g.get('__file__'): return False
     return Path(g['__file__']).resolve()==Path(frame.f_code.co_filename).resolve()
 
-# %% ../nbs/06_script.ipynb #dee5e259
+# %% #d9a3f93c
+def _pos_split(func, args):
+    "Pop values for params up to a `*args` param from `args` in signature order, to pass positionally"
+    ks = []
+    for k,v in inspect.signature(func).parameters.items():
+        if v.kind is inspect.Parameter.VAR_POSITIONAL: return [args.pop(o) for o in ks]+list(args.pop(k)), args
+        ks.append(k)
+    return [],args
+
+# %% #1456b39c
+def parse_cli(func, nested=False, pos:list=None):
+    "Positional args, keyword args, and the `--pdb` flag that `sys.argv` gives for `func`"
+    if len(sys.argv)>1 and sys.argv[1]=='': sys.argv.pop(1)
+    p = anno_parser(func, pos=pos)
+    if nested: args, sys.argv[1:] = p.parse_known_args()
+    else: args = p.parse_args()
+    args = args.__dict__
+    xtra = otherwise(args.pop('xtra', ''), eq(1), p.prog)
+    pdb = args.pop('pdb', False)
+    return *_pos_split(func, merge(args, args_from_prog(func, xtra))), pdb
+
+# %% #dee5e259
 _cli_func = ContextVar('_cli_func', default=None)
 
 def _run_cli(func, nested, pos=None):
-    "Parse `sys.argv` with `anno_parser` and call `func` with the result"
+    "Call `func` with the arguments `parse_cli` reads from `sys.argv`"
     with set_ctx(_cli_func, func):
-        if len(sys.argv)>1 and sys.argv[1]=='': sys.argv.pop(1)
-        p = anno_parser(func, pos=pos)
-        if nested: args, sys.argv[1:] = p.parse_known_args()
-        else: args = p.parse_args()
-        args = args.__dict__
-        xtra = otherwise(args.pop('xtra', ''), eq(1), p.prog)
-        tfunc = trace(func) if args.pop('pdb', False) else func
-        res = tfunc(**merge(args, args_from_prog(func, xtra)))
-        return asyncio.run(res) if inspect.isawaitable(res) else res
+        pargs,args,pdb = parse_cli(func, nested, pos)
+        tfunc = trace(func) if pdb else func
+        try:
+            res = tfunc(*pargs, **args)
+            if inspect.isawaitable(res): res = asyncio.run(res)
+            return res if isinstance(res, int) else None
+        except CliError as e: raise SystemExit(str(e))
 
 def call_parse(func=None, nested=False, pos:list=None):
     "Decorator to create a simple CLI from `func` using `anno_parser`"
@@ -272,8 +346,12 @@ def call_parse(func=None, nested=False, pos:list=None):
         return _run_cli(func, nested, pos)
     else: return _f
 
-# %% ../nbs/06_script.ipynb #f4961093
+# %% #f4961093
 def is_cli(func=None):
     "True if a `call_parse` CLI run is in progress, optionally checking that `func` is the function being run"
     f = _cli_func.get()
     return bool(f) if func is None else f is getattr(func, '__wrapped__', func)
+
+# %% #46ea4457
+class CliError(Exception):
+    "Raised when a command can't continue: a CLI run exits with the message, a Python call sees the exception"

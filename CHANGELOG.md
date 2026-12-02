@@ -2,6 +2,371 @@
 
 <!-- do not remove -->
 
+## 2.3.13
+
+### New Features
+
+- Support saved directives in does_cell_eval, shorten console_help, and migrate to fastship ([#998](https://github.com/AnswerDotAI/fastcore/pull/998)), thanks to [@jph00](https://github.com/jph00)
+
+### Bug Fixes
+
+- Make parallel_async_gen early-exit test deterministic ([#995](https://github.com/AnswerDotAI/fastcore/pull/995)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.12
+
+### New Features
+
+- Raise AttributeError directly in `__getattr__` instead of calling super().`__getattr__` ([#994](https://github.com/AnswerDotAI/fastcore/issues/994))
+
+### Bugs Squashed
+
+- Fix `parallel_async_gen` async detection, `n_workers` validation, and early cancellation ([#991](https://github.com/AnswerDotAI/fastcore/pull/991)), thanks to [@ncoop57](https://github.com/ncoop57)
+
+
+## 2.3.11
+
+### New Features
+
+- Lazy-import asyncio, html, xml.sax.saxutils, configparser, tomllib, and difflib ([#993](https://github.com/AnswerDotAI/fastcore/issues/993))
+
+
+## 2.3.10
+
+### New Features
+
+- Cap word-diff tokens and skip whitespace-only anchors; fall back to `eval_str`=False on NameError in docments ([#992](https://github.com/AnswerDotAI/fastcore/issues/992))
+
+
+## 2.3.9
+
+### New Features
+
+- Add `md_blocks`, `md_unwrap`, and MdBlock to xtras and use `md_blocks` in docments ([#989](https://github.com/AnswerDotAI/fastcore/issues/989))
+
+
+## 2.3.7
+
+### New Features
+
+- Unwrap `_update_func` docstring in py2pyi ([#988](https://github.com/AnswerDotAI/fastcore/issues/988))
+
+
+## 2.3.6
+
+### New Features
+
+- Add `toml_val`, `dumps_toml`, and Path.`write_toml`; fix docments for object.`__init__` classes and render descriptors as properties ([#987](https://github.com/AnswerDotAI/fastcore/issues/987))
+
+
+## 2.3.5
+
+### New Features
+
+- Walk dataclass MRO in docments to inherit base field comments and handle missing dataclass source ([#986](https://github.com/AnswerDotAI/fastcore/issues/986))
+
+
+## 2.3.4
+
+### New Features
+
+- Remove TOML helpers and `find_marker` from project, add pred to `find_file_parents`, and refine frontmatter and fence parsing ([#985](https://github.com/AnswerDotAI/fastcore/issues/985))
+
+
+## 2.3.3
+
+### New Features
+
+- Add `md_sub`, pass filenames to ast.parse in pyparse/nbio, refactor version helpers via `set_py_var`, and handle CRLF frontmatter ([#984](https://github.com/AnswerDotAI/fastcore/issues/984))
+
+
+## 2.3.2
+
+### New Features
+
+- Add `set_py_var` to fastcore.project ([#983](https://github.com/AnswerDotAI/fastcore/issues/983))
+
+
+## 2.3.1
+
+### New Features
+
+- Add fastcore.project helpers for TOML editing, project/package discovery, and versioning, plus Path.`read_toml` and `write_if_changed` ([#982](https://github.com/AnswerDotAI/fastcore/issues/982))
+
+
+## 2.3.0
+
+### New Features
+
+- Remove py310 support ([#981](https://github.com/AnswerDotAI/fastcore/issues/981))
+
+
+## 2.2.50
+
+### New Features
+
+- Add fastcore.pyparse and fastcore.skill; refactor docments and py2pyi to use pyparse ([#980](https://github.com/AnswerDotAI/fastcore/issues/980))
+
+
+## 2.2.49
+
+### New Features
+
+- Add RingQueue bounded drop-oldest async queue to fastcore.aio ([#979](https://github.com/AnswerDotAI/fastcore/issues/979))
+
+
+## 2.2.48
+
+### New Features
+
+- Add `from_data_url` to parse base64 data URLs into (data, mime) tuples ([#978](https://github.com/AnswerDotAI/fastcore/issues/978))
+
+
+## 2.2.47
+
+### New Features
+
+- Add `to_data_url` and support bytearray/memoryview in `detect_mime` ([#977](https://github.com/AnswerDotAI/fastcore/issues/977))
+
+
+## 2.2.46
+
+### Bugs Squashed
+
+- Handle None metadata and nbdev values in nbio directives ([#976](https://github.com/AnswerDotAI/fastcore/issues/976))
+
+
+## 2.2.45
+
+### New Features
+
+- Add fastcore.diff module with `diff_lines` for word-level refined line diffs and `source_diff` for unified diffs with final-newline markers ([#975](https://github.com/AnswerDotAI/fastcore/issues/975))
+
+
+## 2.2.44
+
+### New Features
+
+- Default parallel to fork start method on all POSIX platforms, not just macOS ([#972](https://github.com/AnswerDotAI/fastcore/issues/972))
+
+
+## 2.2.43
+
+### Bugs Squashed
+
+- Fix Path.delete to handle broken symlinks and remove symlinks to dirs without deleting their target contents ([#971](https://github.com/AnswerDotAI/fastcore/issues/971))
+- Skip comment tokenization in docments when no parameter locations are found ([#970](https://github.com/AnswerDotAI/fastcore/issues/970))
+
+
+## 2.2.42
+
+### New Features
+
+- `parallel_async`: each task that fails after the first prints its traceback when it fails ([#969](https://github.com/AnswerDotAI/fastcore/issues/969))
+
+
+## 2.2.41
+
+### New Features
+
+- Merge markdown stream outputs into a single `display_data` output in `concat_streams` ([#964](https://github.com/AnswerDotAI/fastcore/issues/964))
+
+
+## 2.2.40
+
+### New Features
+
+- Add `cache_clear` method to flexicache-wrapped functions to discard all cached results ([#963](https://github.com/AnswerDotAI/fastcore/issues/963))
+
+
+## 2.2.39
+
+### New Features
+
+- Add `max_tasks_per_child` param to `parallel` ([#961](https://github.com/AnswerDotAI/fastcore/pull/961)), thanks to [@jackhogan](https://github.com/jackhogan)
+
+
+## 2.2.38
+
+### New Features
+
+- Make `get_source` find relocated functions by qualified name in current source instead of raising OSError when line numbers are stale ([#960](https://github.com/AnswerDotAI/fastcore/issues/960))
+
+
+## 2.2.37
+
+### New Features
+
+- Add FullString subclass of PrettyString with full=True so tools leave it untruncated, and drop full flag from PrettyString ([#959](https://github.com/AnswerDotAI/fastcore/issues/959))
+
+
+## 2.2.36
+
+### New Features
+
+- `get_source` raises OSError telling you to reload the module when a function source changed on disk since import, instead of returning wrong lines ([#958](https://github.com/AnswerDotAI/fastcore/issues/958))
+
+
+## 2.2.35
+
+### New Features
+
+- Strip OSC hyperlinks in `strip_ansi`, let `call_func` accept functions directly, add `find_cells` maxlen, full flag on Safe/PrettyString ([#952](https://github.com/AnswerDotAI/fastcore/issues/952))
+
+
+## 2.2.33
+
+### New Features
+
+- Add status-specific HTTP5xx exceptions and raise HTTP error subclasses from urlopen so all URL functions get them ([#946](https://github.com/AnswerDotAI/fastcore/issues/946))
+
+
+## 2.2.32
+
+### Bugs Squashed
+
+- Fix docments to handle property `__doc__` and falsy-but-valid symbols in docstring/docments traversal ([#945](https://github.com/AnswerDotAI/fastcore/issues/945))
+
+
+## 2.2.31
+
+### New Features
+
+- truncstr: accept maxlen=None to disable truncation; mark xml module docstring as raw ([#944](https://github.com/AnswerDotAI/fastcore/issues/944))
+
+
+## 2.2.30
+
+### New Features
+
+- Split argv parsing out of `_run_cli` into new exported `parse_cli` function returning positional args, kwargs, and the --pdb flag ([#943](https://github.com/AnswerDotAI/fastcore/issues/943))
+
+
+## 2.2.29
+
+### New Features
+
+- Shorten line hashes from 4 hex chars to 2 Base64url chars (low 12 bits of CRC32) ([#942](https://github.com/AnswerDotAI/fastcore/issues/942))
+
+
+## 2.2.28
+
+### New Features
+
+- Add `path_glob` and `path_re` filters to globtastic for matching against full file paths ([#941](https://github.com/AnswerDotAI/fastcore/issues/941))
+
+
+## 2.2.27
+
+### New Features
+
+- simplify `prev_line` truncation format ([#940](https://github.com/AnswerDotAI/fastcore/issues/940))
+
+
+## 2.2.26
+
+### New Features
+
+- Add XML.render for namespace-aware serialization, dict-based attrs, and overridable `E.attr_value` for vocabulary-specific values ([#939](https://github.com/AnswerDotAI/fastcore/issues/939))
+
+
+## 2.2.25
+
+### New Features
+
+- Add `XML.__call__` to append children to an existing expression and return it ([#938](https://github.com/AnswerDotAI/fastcore/issues/938))
+
+
+## 2.2.24
+
+### New Features
+
+- Add namespace-aware XML construction to fastcore.xml with E factories and XML expressions that preserve case and namespace bindings ([#937](https://github.com/AnswerDotAI/fastcore/issues/937))
+- Add inp parameter to run() for passing stdin to subprocess ([#936](https://github.com/AnswerDotAI/fastcore/issues/936))
+- Return only int values from CLI calls for exit codes ([#935](https://github.com/AnswerDotAI/fastcore/issues/935))
+
+
+## 2.2.23
+
+### New Features
+
+- Docments from Annotated metadata and NumPy docstrings, callable truncstr suffixes, shared preview rows ([#934](https://github.com/AnswerDotAI/fastcore/pull/934)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.2.22
+
+### Bugs Squashed
+
+- fix `init_args` ([#931](https://github.com/AnswerDotAI/fastcore/issues/931))
+
+
+## 2.2.21
+
+### New Features
+
+- `store_attr` no longer records `__stored_args__`; add `init_args` ([#929](https://github.com/AnswerDotAI/fastcore/pull/929)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.2.20
+
+### New Features
+
+- Add `CliError`, a command error that exits cleanly under a CLI run ([#928](https://github.com/AnswerDotAI/fastcore/pull/928)), thanks to [@jph00](https://github.com/jph00)
+
+### Bugs Squashed
+
+- Fix in_jupyter() detection for IPython shell subclasses ([#919](https://github.com/AnswerDotAI/fastcore/pull/919)), thanks to [@ncoop57](https://github.com/ncoop57)
+
+
+## 2.2.19
+
+### Bugs Squashed
+
+- Fix docments property unwrapping to use isinstance check, avoiding false positives from permissive `__getattr__` implementations ([#927](https://github.com/AnswerDotAI/fastcore/issues/927))
+
+
+## 2.2.18
+
+### New Features
+
+- Add `wait_until` to fastcore.aio: polls a sync or async probe until truthy, with configurable timeout and sleep interval ([#926](https://github.com/AnswerDotAI/fastcore/issues/926))
+- Support variadic positional (`*args`) params in ``call_parse``, and skip `**kwargs` ([#925](https://github.com/AnswerDotAI/fastcore/pull/925)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.2.17
+
+### New Features
+
+- Add `jupyter_json_default` fallback so nbio JSON encoding handles datetimes, dates, bytes, iterables, and numeric types ([#924](https://github.com/AnswerDotAI/fastcore/issues/924))
+
+### Bugs Squashed
+
+- Update CLI flags for fastcore.script hyphenation ([#922](https://github.com/AnswerDotAI/fastcore/pull/922)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.2.16
+
+### New Features
+
+- Render underscores as hyphens in CLI option names ([#921](https://github.com/AnswerDotAI/fastcore/pull/921)), thanks to [@jph00](https://github.com/jph00)
+- Add Debounce, debounced, and throttled to fastcore.aio ([#856](https://github.com/AnswerDotAI/fastcore/pull/856)), thanks to [@ncoop57](https://github.com/ncoop57)
+
+
+## 2.2.15
+
+### New Features
+
+- Show annotation-based metavars in CLI help instead of upper-cased option names, and quote empty string defaults ([#920](https://github.com/AnswerDotAI/fastcore/issues/920))
+
+
+## 2.2.14
+
+### New Features
+
+- Add Debounce to fastcore.aio for coalescing bursts of calls, and skip cells tagged skip-execution in `does_cell_eval` ([#918](https://github.com/AnswerDotAI/fastcore/issues/918))
+- Make `str_enum` set `__module__` and `__qualname__` from caller frame so generated enums are picklable ([#917](https://github.com/AnswerDotAI/fastcore/issues/917))
+
+
 ## 2.2.13
 
 ### New Features

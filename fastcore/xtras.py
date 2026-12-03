@@ -45,7 +45,7 @@ Docs: https://fastcore.fast.ai/xtras.md"""
 
 # %% auto #0
 __all__ = ['UNSET', 'spark_chars', 'walk_join', 'walk', 'exttypes', 'globtastic', 'pglob', 'maybe_open', 'mkdir', 'image_size',
-           'img_bytes', 'detect_mime', 'to_data_url', 'from_data_url', 'bunzip', 'loads', 'loads_multi', 'dumps',
+           'img_bytes', 'detect_mime', 'to_data_url', 'from_data_url', 'bunzip', 'loads', 'dumps', 'loads_multi',
            'untar_dir', 'repo_details', 'shell', 'ssh', 'rsync_multi', 'run', 'open_file', 'save_pickle', 'load_pickle',
            'parse_env', 'expand_wildcards', 'atomic_save', 'load_mod', 'import_no_init', 'save_config_file',
            'read_config_file', 'find_file_parents', 'Config', 'Unset', 'dict2obj', 'obj2dict', 'repr_dict', 'is_listy',
@@ -71,17 +71,16 @@ import string,time,dataclasses,json
 from enum import Enum
 from contextlib import contextmanager,ExitStack
 from datetime import date, datetime, time as dt_time, timezone
-from time import sleep,time,perf_counter
+from time import time,perf_counter
 from os.path import getmtime
-from dataclasses import dataclass, field, fields, is_dataclass, MISSING, make_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass, MISSING
 from typing import NamedTuple
 
 # %% #f4b76f47
 __pyskill_sigs__ = False
 
 # %% #f64c2b09
-def walk_join(root, name):
-    return (p:=os.path.join(root, name)) + ('/' if os.path.isdir(p) else '')
+def walk_join(root, name): return (p:=os.path.join(root, name)) + ('/' if os.path.isdir(p) else '')
 
 # %% #33decc5e
 def walk(
@@ -112,7 +111,7 @@ def walk(
     yield from _walk(str(path), 0)
 
 # %% #12a01ff4
-_exttypes = dict(
+_exttypes = dict(  # chkstyle: ignore-node
     py=['ipynb', 'py'],
     js=['js', 'jsx', 'mjs', 'cjs'],
     java=['java', 'kt', 'scala', 'gradle'],
@@ -124,8 +123,7 @@ _exttypes = dict(
     sh=['sh', 'bash'],
     web=['html', 'css'],
     doc=['md', 'rst'],
-    cfg=['json', 'yaml', 'yml', 'toml', 'xml'],
-)
+    cfg=['json', 'yaml', 'yml', 'toml', 'xml'])
 
 def exttypes(types):
     "Get exts for comma-separated or list `typ`; if not found in list, return list with just `types`. Supported: py, js, java, c, cpp, rb, r, ex, sh, web, doc, cfg"
@@ -166,16 +164,16 @@ def globtastic(
     skip_file_re,skip_folder_re = compile_re(skip_file_re),compile_re(skip_folder_re)
     def _keep_file(root, name):
         fname = os.path.join(root,name)
-        return (not path_glob or fnmatch(fname, path_glob)) and (
-                not path_re or path_re.search(fname)) and (
-                not file_glob or fnmatch(name, file_glob)) and (
-                not file_re or file_re.search(name)) and (
-                not skip_file_glob or not fnmatch(name, skip_file_glob)) and (
-                not skip_file_re or not skip_file_re.search(name))
+        return (not path_glob or fnmatch(fname, path_glob)) and (  # chkstyle: ignore-node
+            not path_re or path_re.search(fname)) and (
+            not file_glob or fnmatch(name, file_glob)) and (
+            not file_re or file_re.search(name)) and (
+            not skip_file_glob or not fnmatch(name, skip_file_glob)) and (
+            not skip_file_re or not skip_file_re.search(name))
     def _keep_folder(root, name): return not folder_re or folder_re.search(os.path.join(root,name))
     def _skip_folder(root, name): return skip_folder_re and skip_folder_re.search(name)
     return L(walk(path, symlinks=symlinks, maxdepth=maxdepth, keep_file=_keep_file, keep_folder=_keep_folder,
-                  skip_folder=_skip_folder, func=func, ret_folders=ret_folders, sort=sort))
+        skip_folder=_skip_folder, func=func, ret_folders=ret_folders, sort=sort))
 
 # %% #827b4914
 @fdelegates(globtastic)
@@ -231,14 +229,14 @@ def image_size(fn):
 
 # %% #d3aa6edf
 def img_bytes(img, fmt='PNG'):
-    # Convert PIL `img` to bytes in format `fmt`
+    "Convert PIL `img` to bytes in format `fmt`"
     from io import BytesIO
     buf=BytesIO()
     img.save(buf, format=fmt)
     return buf.getvalue()
 
 # %% #e5801198
-_sigs = {
+_sigs = {  # chkstyle: ignore-node
     (b'%PDF', 0): 'application/pdf',
     (b'RIFF', 0): lambda d: 'audio/wav' if d[8:12]==b'WAVE' else 'video/avi' if d[8:12]==b'AVI ' else None,
     (b'ID3', 0): 'audio/mp3',
@@ -251,8 +249,7 @@ _sigs = {
     (b'\x1a\x45\xdf', 0): 'video/webm',
     (b'FLV', 0): 'video/x-flv',
     (b'\x30\x26\xb2\x75', 0): 'video/wmv',
-    (b'\x00\x00\x01\xb3', 0): 'video/mpeg',
-}
+    (b'\x00\x00\x01\xb3', 0): 'video/mpeg'}
 
 def detect_mime(data):
     "Get the MIME type for bytes `data`, covering common PDF, audio, video, and image types"
@@ -310,10 +307,14 @@ def loads(s, **kw):
     if not s: return {}
     return json.loads(s, **kw)
 
+# %% #ed688ac4
+def dumps(obj, **kw):
+    "Same as `json.dumps`"
+    return json.dumps(obj, **kw)
+
 # %% #131170f7
 def loads_multi(s:str):
     "Generator of >=0 decoded json dicts, possibly with non-json ignored text at start and end"
-    import json
     _dec = json.JSONDecoder()
     while s.find('{')>=0:
         s = s[s.find('{'):]
@@ -321,11 +322,6 @@ def loads_multi(s:str):
         if not pos: raise ValueError(f'no JSON object found at {pos}')
         yield obj
         s = s[pos:]
-
-# %% #ed688ac4
-def dumps(obj, **kw):
-    "Same as `json.dumps`"
-    return json.dumps(obj, **kw)
 
 # %% #ac84300c
 def _unpack(fname, out):
@@ -616,8 +612,7 @@ def obj2dict(d):
 
 # %% #36b00c72
 def _repr_dict(d, lvl):
-    if isinstance(d,dict):
-        its = [f"{k}: {_repr_dict(v,lvl+1)}" for k,v in d.items()]
+    if isinstance(d,dict): its = [f"{k}: {_repr_dict(v,lvl+1)}" for k,v in d.items()]
     elif isinstance(d,(list,L)): its = [_repr_dict(o,lvl+1) for o in d]
     else: return str(d)
     return '\n' + '\n'.join([" "*(lvl*2) + "- " + o for o in its])
@@ -693,14 +688,13 @@ def mk_write(self:Path, data, encoding=None, errors=None, mode=511, uid=-1, gid=
 # %% #233a8732
 @patch
 def write_json(self:Path, data, encoding=None, errors=None, mode=511, uid=-1, gid=-1, **kw):
-    "Same as `dumps`followed by `mk_write`"
+    "Same as `dumps` followed by `mk_write`"
     self.mk_write(dumps(data,**kw),encoding,errors,mode,uid,gid)
 
 # %% #d46474eb
 _toml_bare_re = re.compile(r'[A-Za-z0-9_-]+')
 
-def _toml_key(k:str)->str:
-    return k if _toml_bare_re.fullmatch(k) else json.dumps(k, ensure_ascii=False).replace('\x7f', r'\u007f')
+def _toml_key(k:str)->str: return k if _toml_bare_re.fullmatch(k) else json.dumps(k, ensure_ascii=False).replace('\x7f', r'\u007f')
 
 def toml_val(
     v, # Python value to format as a TOML literal
@@ -828,12 +822,10 @@ class ReindexCollection(GetAttr, IterLen):
         import random
         random.shuffle(self.idxs)
     def cache_clear(self): self._get.cache_clear()
-    def __getstate__(self): return {'coll': self.coll, 'idxs': self.idxs, 'cache': self.cache, 'tfm': self.tfm}
+    def __getstate__(self): return dict(coll=self.coll, idxs=self.idxs, cache=self.cache, tfm=self.tfm)
     def __setstate__(self, s): self.coll,self.idxs,self.cache,self.tfm = s['coll'],s['idxs'],s['cache'],s['tfm']
 
-    _docs = dict(reindex="Replace `self.idxs` with idxs",
-                shuffle="Randomly shuffle indices",
-                cache_clear="Clear LRU cache")
+    _docs = dict(reindex="Replace `self.idxs` with idxs", shuffle="Randomly shuffle indices", cache_clear="Clear LRU cache")
 
 # %% #59a2f54d
 class SaveReturn:
@@ -929,17 +921,17 @@ def rtoken_hex(
 def friendly_name(levels=3, suffix=4):
     "Generate a random human-readable name with customizable word levels and suffix length"
     import random,string
-    adjectives = ['admiring', 'adoring', 'amazing', 'awesome', 'beautiful', 'blissful', 'bold', 'brave', 'busy', 'charming', 'clever', 'compassionate', 'confident', 'cool', 'dazzling', 'determined', 'dreamy', 'eager', 'ecstatic', 'elastic', 'elated', 'elegant', 'epic', 'exciting', 'fervent', 'festive', 'flamboyant', 'focused', 'friendly', 'frosty', 'funny', 'gallant', 'gifted', 'goofy', 'gracious', 'great', 'happy', 'hopeful', 'hungry', 'inspiring', 'intelligent', 'interesting', 'jolly', 'jovial', 'keen', 'kind', 'laughing', 'loving', 'lucid', 'magical', 'modest', 'nice', 'nifty', 'nostalgic', 'objective', 'optimistic', 'peaceful', 'pensive', 'practical', 'priceless', 'quirky', 'quizzical', 'relaxed', 'reverent', 'romantic', 'serene', 'sharp', 'silly', 'sleepy', 'stoic', 'sweet', 'tender', 'trusting', 'upbeat', 'vibrant', 'vigilant', 'vigorous', 'wizardly', 'wonderful', 'youthful', 'zealous', 'zen', 'golden', 'silver', 'crimson', 'azure', 'emerald', 'violet', 'amber', 'coral', 'turquoise', 'lavender', 'minty', 'citrus', 'vanilla', 'woody', 'floral', 'fresh', 'gentle', 'sparkling', 'precise', 'curious']
-    nouns = ['tiger', 'eagle', 'river', 'mountain', 'forest', 'ocean', 'star', 'moon', 'wind', 'dragon', 'phoenix', 'wolf', 'bear', 'lion', 'shark', 'falcon', 'raven', 'crystal', 'diamond', 'ruby', 'sapphire', 'pearl', 'wave', 'tide', 'cloud', 'rainbow', 'sunset', 'sunrise', 'galaxy', 'comet', 'meteor', 'planet', 'nebula', 'cosmos', 'universe', 'atom', 'photon', 'quantum', 'matrix', 'cipher', 'code', 'signal', 'pulse', 'beam', 'ray', 'spark', 'frost', 'ice', 'snow', 'mist', 'fog', 'dew', 'rain', 'hail', 'helix', 'prism', 'lens', 'mirror', 'echo', 'heart', 'mind', 'dream', 'vision', 'hope', 'wish', 'magic', 'spell', 'charm', 'rune', 'symbol', 'token', 'key', 'door', 'gate', 'bridge', 'tower', 'castle', 'fortress', 'shield', 'dolphin', 'whale', 'penguin', 'butterfly', 'hummingbird', 'deer', 'rabbit', 'fox', 'otter', 'panda', 'koala', 'zebra', 'giraffe', 'elephant', 'valley', 'canyon', 'meadow', 'prairie', 'island', 'lake', 'pond', 'stream', 'waterfall', 'cliff', 'peak', 'hill', 'grove', 'garden', 'sunlight', 'breeze', 'melody', 'sparkle', 'whirlpool', 'windmill', 'carousel', 'spiral', 'glow']
-    verbs = ['runs', 'flies', 'jumps', 'builds', 'creates', 'flows', 'shines', 'grows', 'moves', 'works', 'dances', 'sings', 'plays', 'dreams', 'thinks', 'learns', 'teaches', 'helps', 'heals', 'saves', 'protects', 'guards', 'watches', 'sees', 'hears', 'feels', 'knows', 'understands', 'discovers', 'explores', 'searches', 'finds', 'seeks', 'holds', 'carries', 'lifts', 'pushes', 'pulls', 'makes', 'crafts', 'forges', 'shapes', 'forms', 'molds', 'carves', 'joins', 'connects', 'links', 'binds', 'ties', 'opens', 'closes', 'starts', 'stops', 'begins', 'ends', 'finishes', 'completes', 'wins', 'triumphs', 'succeeds', 'achieves', 'accomplishes', 'reaches', 'arrives', 'departs', 'leaves', 'returns', 'comes', 'goes', 'travels', 'journeys', 'walks', 'sprints', 'races', 'speeds', 'rushes', 'hurries', 'waits', 'pauses', 'rests', 'sleeps', 'wakes', 'rises', 'climbs', 'ascends', 'descends', 'swims', 'dives', 'surfs', 'sails', 'paddles', 'hikes', 'treks', 'wanders', 'roams', 'ventures', 'navigates', 'glides', 'soars', 'floats', 'drifts', 'tosses', 'divides', 'shares', 'secures', 'settles', 'places', 'wonders', 'questions']
-    adverbs = ['quickly', 'gracefully', 'gently', 'boldly', 'quietly', 'swiftly', 'carefully', 'eagerly', 'smoothly', 'brightly', 'softly', 'steadily', 'cleverly', 'proudly', 'calmly', 'freely', 'wisely', 'kindly', 'firmly', 'lightly', 'deeply', 'clearly', 'warmly', 'coolly', 'sharply', 'slowly', 'rapidly', 'silently', 'loudly', 'perfectly']
+    adjectives = 'admiring adoring amazing awesome beautiful blissful bold brave busy charming clever compassionate confident cool dazzling determined dreamy eager ecstatic elastic elated elegant epic exciting fervent festive flamboyant focused friendly frosty funny gallant gifted goofy gracious great happy hopeful hungry inspiring intelligent interesting jolly jovial keen kind laughing loving lucid magical modest nice nifty nostalgic objective optimistic peaceful pensive practical priceless quirky quizzical relaxed reverent romantic serene sharp silly sleepy stoic sweet tender trusting upbeat vibrant vigilant vigorous wizardly wonderful youthful zealous zen golden silver crimson azure emerald violet amber coral turquoise lavender minty citrus vanilla woody floral fresh gentle sparkling precise curious'.split()
+    nouns = 'tiger eagle river mountain forest ocean star moon wind dragon phoenix wolf bear lion shark falcon raven crystal diamond ruby sapphire pearl wave tide cloud rainbow sunset sunrise galaxy comet meteor planet nebula cosmos universe atom photon quantum matrix cipher code signal pulse beam ray spark frost ice snow mist fog dew rain hail helix prism lens mirror echo heart mind dream vision hope wish magic spell charm rune symbol token key door gate bridge tower castle fortress shield dolphin whale penguin butterfly hummingbird deer rabbit fox otter panda koala zebra giraffe elephant valley canyon meadow prairie island lake pond stream waterfall cliff peak hill grove garden sunlight breeze melody sparkle whirlpool windmill carousel spiral glow'.split()
+    verbs = 'runs flies jumps builds creates flows shines grows moves works dances sings plays dreams thinks learns teaches helps heals saves protects guards watches sees hears feels knows understands discovers explores searches finds seeks holds carries lifts pushes pulls makes crafts forges shapes forms molds carves joins connects links binds ties opens closes starts stops begins ends finishes completes wins triumphs succeeds achieves accomplishes reaches arrives departs leaves returns comes goes travels journeys walks sprints races speeds rushes hurries waits pauses rests sleeps wakes rises climbs ascends descends swims dives surfs sails paddles hikes treks wanders roams ventures navigates glides soars floats drifts tosses divides shares secures settles places wonders questions'.split()
+    adverbs = 'quickly gracefully gently boldly quietly swiftly carefully eagerly smoothly brightly softly steadily cleverly proudly calmly freely wisely kindly firmly lightly deeply clearly warmly coolly sharply slowly rapidly silently loudly perfectly'.split()
     suffix = ''.join(random.choices(string.ascii_lowercase + string.digits, k=suffix))
     words = [random.choice(o) for o in (adjectives,nouns,verbs,adverbs)[:levels]]
     return f"{'-'.join(words)}-{suffix}"
 
 # %% #998e08a0
 def n_friendly_names(levels=3, suffix=4):
-    "Number of possible combos for `friendly_names"
+    "Number of possible combos for `friendly_name`"
     ns = [102,116,110,30]
     return product(ns[:levels])*36**suffix
 
@@ -973,10 +965,7 @@ def _is_property(x): return type(x)==property
 def _has_property_getter(x): return _is_property(x) and hasattr(x, 'fget') and hasattr(x.fget, 'func')
 def _property_getter(x): return x.fget.func if _has_property_getter(x) else x
 
-def _unwrapped_func(x):
-    x = _unwrapped_type_dispatch_func(x)
-    x = _property_getter(x)
-    return x
+def _unwrapped_func(x): return _property_getter(_unwrapped_type_dispatch_func(x))
 
 
 def get_source_link(func):
@@ -988,10 +977,13 @@ def get_source_link(func):
     mod = inspect.getmodule(func)
     module = mod.__name__.replace('.', '/') + '.py'
     try:
-        nbdev_mod = import_module(mod.__package__.split('.')[0] + '._modidx')
-        ghurl = nested_idx(nbdev_mod.d, 'settings', 'git_url')
-        return f"{ghurl}{module}#L{line}"
-    except: return f"{module}#L{line}"
+        cfg = import_module(mod.__package__.split('.')[0] + '._modidx').d.get('settings') or {}
+        if ghurl := cfg.get('git_url'):
+            ghurl = ghurl.rstrip('/')
+            if '/blob/' not in ghurl: ghurl += f"/blob/{cfg.get('branch') or 'main'}"
+            return f"{ghurl}/{module}#L{line}"
+    except: pass
+    return f"{module}#L{line}"
 
 # %% #31a380eb
 spark_chars = '▁▂▃▅▆▇'
@@ -1034,13 +1026,16 @@ def round_multiple(x, mult, round_down=False):
 # %% #aa966f19
 def set_num_threads(nt):
     "Get numpy (and others) to use `nt` threads"
-    try: import mkl; mkl.set_num_threads(nt)
+    try:
+        import mkl
+        mkl.set_num_threads(nt)
     except: pass
-    try: import torch; torch.set_num_threads(nt)
+    try:
+        import torch
+        torch.set_num_threads(nt)
     except: pass
     os.environ['IPC_ENABLE']='1'
-    for o in ['OPENBLAS_NUM_THREADS','NUMEXPR_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS']:
-        os.environ[o] = str(nt)
+    for o in ['OPENBLAS_NUM_THREADS','NUMEXPR_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS']: os.environ[o] = str(nt)
 
 # %% #4dac8b41
 def join_path_file(file, path, ext=''):
@@ -1104,8 +1099,7 @@ class PartialFormatter(string.Formatter):
             self.missing.add(nm)
             return '{'+nm+'}',nm
 
-    def check_unused_args(self, used, args, kwargs):
-        self.xtra = filter_keys(kwargs, lambda o: o not in used)
+    def check_unused_args(self, used, args, kwargs): self.xtra = filter_keys(kwargs, lambda o: o not in used)
 
 # %% #eb9cb738
 def partial_format(s:str, **kwargs):
@@ -1164,9 +1158,10 @@ def _fence_step(line:str, fence:str|None, chs:str='`~'):
     if m and len(m[0]) >= len(fence) and not m[1].strip(): return None, 'close', ''
     return fence, None, ''
 
-def fenced_blocks(text:str, # Markdown text to scan
-                  ch:str='`' # Fence character
-                 )->list: # `(info, body, start, end)` per block; `start`/`end` are char offsets of the whole block
+def fenced_blocks(
+    text:str, # Markdown text to scan
+    ch:str='`' # Fence character
+)->list: # `(info, body, start, end)` per block; `start`/`end` are char offsets of the whole block
     "Top-level fenced blocks in `text`, fence-nesting-aware: the inverse of `fenced`"
     res,fence,info,body,bstart,pos = [],None,None,None,None,0
     for line in text.splitlines(keepends=True):
@@ -1394,8 +1389,7 @@ def make_nullable(clas):
         dargs = {k.name:v for k,v in zip(flds, args)}
         for f in flds:
             nm = f.name
-            if nm not in dargs and nm not in kwargs and f.default is None and f.default_factory is MISSING:
-                kwargs[nm] = UNSET
+            if nm not in dargs and nm not in kwargs and f.default is None and f.default_factory is MISSING: kwargs[nm] = UNSET
         original_init(self, *args, **kwargs)
     
     clas.__init__ = __init__
@@ -1412,8 +1406,7 @@ def flexiclass(
     "Convert `cls` into a `dataclass` like `make_nullable`. Converts in place and also returns the result."
     if is_dataclass(cls): return make_nullable(cls)
     for k,v in get_annotations_ex(cls)[0].items():
-        if not hasattr(cls,k) or getattr(cls,k) is MISSING:
-            setattr(cls, k, field(default=UNSET))
+        if not hasattr(cls,k) or getattr(cls,k) is MISSING: setattr(cls, k, field(default=UNSET))
     return dataclass(cls, init=True, repr=True, eq=True, order=False, unsafe_hash=False, frozen=False)
 
 # %% #7729d860
@@ -1468,21 +1461,20 @@ def flexicache(*funcs, maxsize=128):
             if key in cache:
                 result,states = cache[key]
                 if not any(_run(f,w,state) for f,w,state in zip(funcs,wants,states)):
-                    cache[key] = cache.pop(key)
+                    cache.move_to_end(key)
                     return result
-                del cache[key]
             try: newres = execute_func()
-            except:
+            except Exception:
                 if key not in cache: raise
-                cache[key] = cache.pop(key)
+                cache.move_to_end(key)
                 return result
             cache[key] = (newres, [_run(f,w,None) for f,w in zip(funcs,wants)])
+            cache.move_to_end(key)
             if len(cache) > maxsize: cache.popitem(last=False)
             return newres
 
         @wraps(func)
-        def wrapper(*args, **kwargs):
-            return _cache_logic(f"{args} // {kwargs}", lambda: func(*args, **kwargs), args, kwargs)
+        def wrapper(*args, **kwargs): return _cache_logic(f"{args} // {kwargs}", lambda: func(*args, **kwargs), args, kwargs)
 
         @wraps(func)
         async def async_wrapper(*args, **kwargs):

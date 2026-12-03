@@ -27,7 +27,7 @@ from .xtras import frontmatter,rtoken_hex,clean_cli_output,take_lines,str_diff,t
 from .imports import *
 from .ansi import ansi2html
 from .meta import delegates,splice_sig
-from .tools import insert_line,str_replace,strs_replace,replace_lines,del_lines,ast_replace,lnhash,record_edit
+from .tools import insert_line,str_replace,strs_replace,replace_lines,del_lines,ast_replace,lnhash,record_edit,view_lines
 
 import ast,copy,functools,inspect,numbers,traceback
 from binascii import b2a_base64
@@ -418,16 +418,11 @@ def view_cell(
 ):
     "View a cell's source, optionally limited to 1-based line range"
     cell = _nb_cell(read_nb(path), cell_id)
-    lines = cell.source.splitlines()
-    if not lines: return ''
-    if end_line is None or end_line > len(lines): end_line = len(lines)
-    if end_line < 0: end_line = len(lines)+end_line+1
-    if not (1 <= start_line <= len(lines)): return f'error: Invalid start_line {start_line}. Valid range: 1-{len(lines)}'
-    fmt = (lambda i,l: lnhash(i,l)+l) if lnhashs else (lambda i,l: f'{i}: {l}') if nums else (lambda i,l: l)
-    res = '\n'.join(fmt(i,l) for i,l in enumerate(lines[start_line-1:end_line], start_line))
+    res = view_lines(cell.source, start_line, end_line, nums, lnhashs)
+    if not res or res.startswith('error:'): return res
     if incl_out and (o := render_text(cell.get('outputs') or [])):
-        res += f"\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>"
-    return PrettyString(res)
+        res = PrettyString(f"{res}\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>")
+    return res
 
 # %% #9520a858
 CellEdit = namedtuple('CellEdit', 'op old new idx', defaults=(None,None,None))
@@ -855,15 +850,18 @@ def find_cells(self:Notebook,
     pat:str='', # Regex over cell source
     cell_type:str=None, # Optional limit by type ('code', 'markdown', or 'raw')
     ids='', # Optional limit by cell ids (comma-separated str, or list); exact or unique prefixes
-    context:int=None, # Cells of context around matches (default 1)
+    before:int=0, # Also include n cells before each match
+    after:int=0, # Also include n cells after each match
+    context:int=None, # Cells of context around matches (default 1; 0 when `before` or `after` is given)
     maxlen:int=MAXLEN, # Maximum source characters per displayed cell
 ):
-    "Find live cells matching all the given criteria, plus `context` neighbouring cells"
-    if context is None: context = 1
+    "Find live cells matching all the given criteria, plus `before`/`after`/`context` neighbouring cells"
+    if context is None: context = 0 if before or after else 1
+    if context: before = after = context
     if ids: ids = {_nb_cell(self.nb, i.strip() if isinstance(i,str) else i.id).id for i in (ids.split(',') if isinstance(ids,str) else ids)}
     cs = self.cells
     idxs = [i for i,c in enumerate(cs) if (not pat or re.search(pat, c.source)) and (not cell_type or c.cell_type==cell_type) and (not ids or c.id in ids)]
-    keep = sorted({j for i in idxs for j in range(max(0,i-context), min(len(cs),i+context+1))})
+    keep = sorted({j for i in idxs for j in range(max(0,i-before), min(len(cs),i+after+1))})
     return FoundCells([cs[j] for j in keep], matched={cs[i].id for i in idxs}, maxlen=maxlen)
 
 # %% #cb639e77
@@ -872,11 +870,13 @@ def find_cells(
     pat:str='', # Regex over cell source
     cell_type:str=None, # Optional limit by type ('code', 'markdown', or 'raw')
     ids='', # Optional limit by cell ids (comma-separated str, or list); exact or unique prefixes
-    context:int=None, # Cells of context around matches (default 1)
+    before:int=0, # Also include n cells before each match
+    after:int=0, # Also include n cells after each match
+    context:int=None, # Cells of context around matches (default 1; 0 when `before` or `after` is given)
     maxlen:int=MAXLEN, # Maximum source characters per displayed cell
 ):
     "Snapshot `FoundCells` for matching cells in the notebook at `path`"
-    fc = Notebook.open(path).find_cells(pat, cell_type, ids=ids, context=context)
+    fc = Notebook.open(path).find_cells(pat, cell_type, ids=ids, before=before, after=after, context=context)
     return FoundCells([CellRow(c, maxlen) for c in fc], matched=fc.matched)
 
 # %% #202a29f1

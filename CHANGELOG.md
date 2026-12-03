@@ -2,6 +2,14 @@
 
 <!-- do not remove -->
 
+## 2.3.16
+
+### New Features
+
+- Extract `jpg_size`, `gif_size`, `png_size`, `wrap_sync_async`, and LRUCache in xtras; refactor flexicache and helpers ([#1003](https://github.com/AnswerDotAI/fastcore/issues/1003))
+- Add `view_lines` and `find_cells` before/after context; fix `get_source_link` URLs and flexicache LRU/error handling ([#1002](https://github.com/AnswerDotAI/fastcore/issues/1002))
+
+
 ## 2.3.15
 
 ### New Features

@@ -14,12 +14,12 @@ Docs: https://fastcore.fast.ai/nbio.md"""
 __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace', 'cell_replace_lines', 'cell_del_lines',
            'cell_ast_replace', 'CellEdit', 'IMG_MIMES', 'MAXLEN', 'jupyter_json_default', 'nb_lang', 'NbCell',
            'dict2nb', 'read_nb', 'mk_cell', 'new_nb', 'cell_frontmatter', 'md_frontmatter', 'nb_frontmatter',
-           'first_code_ln', 'dir_tag', 'nb2dict', 'nb2str', 'write_nb', 'find_id', 'cell_edit', 'view_cell',
-           'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell', 'repair_nb', 'preferred_out', 'join_out',
-           'mk_stream', 'mk_result', 'mk_display', 'mk_error', 'concat_streams', 'preferred_msg_out', 'render_output',
-           'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'Notebook', 'prev_line', 'CellRow',
-           'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge', 'update_cell',
-           'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out', 'msgs2outs']
+           'first_code_ln', 'dir_tag', 'nb2dict', 'nb2str', 'record_nb_edit', 'write_nb', 'find_id', 'cell_edit',
+           'view_cell', 'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell', 'repair_nb', 'preferred_out',
+           'join_out', 'mk_stream', 'mk_result', 'mk_display', 'mk_error', 'concat_streams', 'preferred_msg_out',
+           'render_output', 'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'Notebook',
+           'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge',
+           'update_cell', 'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out', 'msgs2outs']
 
 # %% #954ca1aa
 from .basics import *
@@ -27,7 +27,7 @@ from .xtras import frontmatter,rtoken_hex,clean_cli_output,take_lines,str_diff,t
 from .imports import *
 from .ansi import ansi2html
 from .meta import delegates,splice_sig
-from .tools import insert_line,str_replace,strs_replace,replace_lines,del_lines,ast_replace,lnhash
+from .tools import insert_line,str_replace,strs_replace,replace_lines,del_lines,ast_replace,lnhash,record_edit
 
 import ast,copy,functools,inspect,numbers,traceback
 from binascii import b2a_base64
@@ -323,6 +323,26 @@ def nb2str(nb):
     nb = nb2dict(nb)
     return dumps(nb, sort_keys=True, indent=1, ensure_ascii=False) + "\n"
 
+# %% #25decd36
+def _nb_sources(nb):
+    if isinstance(nb, str):
+        try: nb = loads(nb)
+        except Exception: return {}
+    if not isinstance(nb, dict): return {}
+    return {str(c.get('id') or i): ''.join(s) if isinstance(s := c.get('source', ''), list) else str(s)
+        for i, c in enumerate(nb.get('cells') or ()) if isinstance(c, dict)}
+
+def record_nb_edit(
+    path, # Notebook path (expands `~`)
+    old, # Previous notebook dict, JSON string, or None
+    new, # New notebook dict or JSON string
+):
+    "Record changed notebook cell sources to `EDIT_JOURNAL` (no-op if unset)"
+    if not os.environ.get('EDIT_JOURNAL'): return
+    old_s, new_s = _nb_sources(old), _nb_sources(new)
+    for cid in dict.fromkeys((*old_s, *new_s)):
+        if (o := old_s.get(cid, '')) != (n := new_s.get(cid, '')): record_edit(path, o, n, cell=cid)
+
 # %% #d979e25a
 def write_nb(nb, path):
     "Write `nb` to `path` (expands `~`)"
@@ -330,6 +350,7 @@ def write_nb(nb, path):
     path = Path(path).expanduser()
     old = Path(path).read_text(encoding='utf-8') if path.exists() else None
     if new!=old:
+        record_nb_edit(path, old, nb)
         with open(path, 'w', encoding='utf-8') as f: f.write(new)
 
 # %% #20cffe88
@@ -345,6 +366,7 @@ def find_id(
 
 # %% #3453e541
 _cell_edit_doc = """
+
 This is a *cell* editing function.
 
 Cell editing standard parameters are `path`: notebook file to modify (expands `~`), and `cell_id`: id of the cell to edit (exact, or unique prefix)

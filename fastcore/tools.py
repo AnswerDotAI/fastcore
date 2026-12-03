@@ -6,6 +6,8 @@ Read `fastcore.editskill` for the editing toolkit's naming, parameter and workfl
 
 `line_hash`, `lnhash` and `lnhash_at` create [exhash](https://answerdotai.github.io/exhash) addresses without depending on the exhash package. Addresses use `lineno|hash|`. The hash is the low 12 bits of CRC32, encoded as two Base64url characters (`A–Z`, `a–z`, `0–9`, `-`, `_`), high six bits first.
 
+When `EDIT_JOURNAL` names a directory, file and notebook editors append one JSONL record per changed target to `<dir>/<author>.jsonl` before writing to disk (`EDIT_AUTHOR` names the writer, defaulting to `'unknown'`). `init_journal()` defaults both variables from active harness or `jupygate` environment variables, and `journal()` reads recorded edits back oldest first.
+
 File editors take the path first and return a unified diff. An unchanged result returns `none: No changes.` Invalid edits return `error: ...`.
 
     view_file('~/a/b.py', 3)
@@ -25,10 +27,13 @@ Docs: https://fastcore.fast.ai/tools.md"""
 # %% auto #0
 __all__ = ['file_insert_line', 'file_str_replace', 'file_strs_replace', 'file_replace_lines', 'file_del_lines',
            'file_ast_replace', 'insert_line', 'str_replace', 'strs_replace', 'replace_lines', 'del_lines', 'line_hash',
-           'lnhash', 'lnhash_at', 'view_file', 'create_file', 'file_edit', 'ast_replace']
+           'lnhash', 'lnhash_at', 'JournalStat', 'Journal', 'journal', 'init_journal', 'record_edit', 'view_file',
+           'create_file', 'file_edit', 'ast_replace']
 
 # %% #578246d2
-import zlib
+import json,time,zlib
+from datetime import datetime
+from difflib import SequenceMatcher
 from .imports import *
 from .meta import splice_sig
 from .basics import PrettyString
@@ -172,6 +177,98 @@ def lnhash_at(
     if isinstance(s,str): s = s.splitlines()
     return lnhash(line, s[line-1])
 
+# %% #88c2195f
+class _Verbatim:
+    "Displays its `str` verbatim in IPython"
+    def _repr_pretty_(self, p, cycle): p.text('...' if cycle else str(self))
+
+def _counted(diff, count):
+    "What `count` gives for a recorded `diff`'s added lines and for its removed lines, summed over its hunks"
+    added, removed, totals = [], [], [0, 0]
+    for row in [*diff.splitlines()[2:], '---']:
+        if row != '---': (added if row[0] == '+' else removed).append(row.split('|', 2)[2])
+        else: totals, added, removed = [totals[0]+count(added), totals[1]+count(removed)], [], []
+    return tuple(totals)
+
+class JournalStat(_Verbatim, dict):
+    "Added and removed diff rows by file path, with their sum over every path in `total`"
+    @property
+    def total(self)->tuple[int, int]:
+        "Sum of `(added, removed)` counts across every path."
+        return tuple(map(sum, zip(*self.values()))) if self else (0, 0)
+
+    def __str__(self):
+        rows = [(a, r, p) for p,(a,r) in self.items()] + [(*self.total, 'total')]
+        return '\n'.join(['  added removed     net'] + [f'{a:7} {r:7} {a-r:+7}  {p}' for a,r,p in rows])
+
+class Journal(_Verbatim, list):
+    "Edit records, oldest first: dicts with `time`, `author`, `path`, `cell`, `added`, `removed` and `diff`, displayed one row each"
+    def __str__(self):
+        return '\n'.join(f"{datetime.fromtimestamp(r['time']):%H:%M:%S} {r['author']} {r['path']}{':'+r['cell'] if r['cell'] else ''} +{r['added']} -{r['removed']}" for r in self)
+
+    def stat(
+        self,
+        count=None, # Function of one hunk's added lines, or its removed lines, giving how many to count
+    )->JournalStat:
+        "Added and removed rows for each file, a notebook's cells together, with their net in the display"
+        res = JournalStat()
+        for r in self:
+            a, d = res.get(r['path'], (0, 0))
+            added, removed = (r['added'], r['removed']) if count is None else _counted(r['diff'], count)
+            res[r['path']] = (a+added, d+removed)
+        return res
+
+    def diff(self)->PrettyString:
+        "Every recorded hunk in full, oldest first"
+        return PrettyString('\n'.join(r['diff'] for r in self))
+
+# %% #95e7799b
+def journal(
+    path=None, # Journal directory or one author's `.jsonl` file (defaults to `EDIT_JOURNAL`; expands `~`)
+    author:str=None, # Only this author's records
+    since:float=None, # Only records written at or after this time, in seconds since the epoch
+)->Journal:
+    "Edit records under `path` (or `EDIT_JOURNAL`), oldest first"
+    if not (path := path or os.environ.get('EDIT_JOURNAL')): raise ValueError('EDIT_JOURNAL is not set and no path was given')
+    p = Path(path).expanduser()
+    files = [p] if p.is_file() else sorted(p.glob('*.jsonl'))
+    recs = [json.loads(l) for f in files for l in f.read_text().splitlines() if l]
+    recs = [r for r in recs if (author is None or r['author']==author) and (since is None or r['time']>=since)]
+    return Journal(sorted(recs, key=lambda r: r['time']))
+
+def init_journal():
+    "Default `EDIT_JOURNAL` and `EDIT_AUTHOR` from active harness or `jupygate` env vars"
+    if sid := os.environ.get('CLAUDE_CODE_SESSION_ID') or os.environ.get('CODEX_THREAD_ID'):
+        os.environ.setdefault('EDIT_JOURNAL', f'/tmp/edit-journal/{sid}')
+        os.environ.setdefault('EDIT_AUTHOR', os.environ.get('JUPYGATE_AGENT') or 'main')
+    elif os.environ.get('JUPYGATE_LAUNCHER') == 'mcp':
+        os.environ.setdefault('EDIT_JOURNAL', '/tmp/edit-journal/mcp')
+        os.environ.setdefault('EDIT_AUTHOR', os.environ.get('JUPYGATE_AGENT') or os.environ.get('JUPYGATE_KERNEL_ID') or 'unknown')
+
+# %% #a1e6889f
+def record_edit(
+    path, # Target file or notebook path (expands `~`)
+    old:str, # Text before the edit
+    new:str, # Text after the edit
+    cell:str=None, # Optional notebook cell id
+):
+    "Append an edit record to `EDIT_JOURNAL` (no-op if unset or lines unchanged)"
+    if not (jdir := os.environ.get('EDIT_JOURNAL')): return
+    ol, nl = (s.replace('\r\n', '\n').replace('\r', '\n').splitlines() for s in (old, new))
+    if ol == nl: return
+    hunks = [[*(f'-{lnhash(k+1, ol[k])}{ol[k]}' for k in range(i1, i2)), *(f'+{lnhash(k+1, nl[k])}{nl[k]}' for k in range(j1, j2))]
+        for tag, i1, i2, j1, j2 in SequenceMatcher(None, ol, nl, autojunk=False).get_opcodes() if tag != 'equal']
+    p = str(Path(path).expanduser().absolute())
+    lbl = f'{p}:{cell}' if cell else p
+    rows = [r for i, h in enumerate(hunks) for r in ((['---'] if i else []) + h)]
+    added, removed = sum(r[0]=='+' for h in hunks for r in h), sum(r[0]=='-' for h in hunks for r in h)
+    author = os.environ.get('EDIT_AUTHOR') or 'unknown'
+    name = ''.join(c if c.isascii() and (c.isalnum() or c in '._-') else '_' for c in author)
+    d = Path(jdir).expanduser()
+    d.mkdir(parents=True, exist_ok=True)
+    rec = dict(time=time.time(), author=author, path=p, cell=cell, added=added, removed=removed, diff='\n'.join([f'--- {lbl}', f'+++ {lbl}', *rows]))
+    with open(d/f'{name}.jsonl', 'a', encoding='utf-8') as f: f.write(json.dumps(rec) + '\n')
+
 # %% #806c957b
 def view_file(
     path:str, # Path to view (expands `~` if needed)
@@ -201,12 +298,14 @@ def create_file(
     "Create a new file with contents. Error if file exists, unless `overwrite`."
     path = Path(path).expanduser()
     if path.exists() and not overwrite: return f'error: File exists: {path}'
+    if os.environ.get('EDIT_JOURNAL'): record_edit(path, path.read_text() if path.exists() else '', contents)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(contents)
     return 'done'
 
 # %% #48f23d1f
 _file_edit_doc = """
+
 This is a *file* editing function.
 
 File editing standard parameter is `path`: Path to the file to modify (expands `~`)
@@ -222,6 +321,7 @@ def file_edit(f, name=None):
         text = path.read_text()
         try: new_text = f(text, *args, **kw)
         except ValueError as e: return PrettyString(f'error: {e}')
+        record_edit(path, text, new_text)
         Path(path).write_text(new_text)
         diff = str_diff(text, new_text)
         return PrettyString(diff or 'none: No changes.')

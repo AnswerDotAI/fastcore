@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.15
+
+### New Features
+
+- Add shared edit journal and harness env initializer ([#1000](https://github.com/AnswerDotAI/fastcore/pull/1000)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.14
 
 ### New Features

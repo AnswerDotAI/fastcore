@@ -8,12 +8,11 @@ Docs: https://fastcore.fast.ai/py2pyi.md"""
 __all__ = ['functypes', 'imp_mod', 'has_deco', 'sig2str', 'ast_args', 'create_pyi', 'py2pyi', 'replace_wildcards']
 
 # %% #3433906e
-import ast, sys, inspect, re, os, importlib.util, importlib.machinery
+import ast, re, os, importlib.util, importlib.machinery
 
 from ast import parse, unparse
 from inspect import signature, getsource
 from .utils import *
-from .meta import delegates
 from .pyparse import decor_id, patch_targets
 
 # %% #444ab985
@@ -30,13 +29,11 @@ def imp_mod(module_path, package=None):
     return module
 
 # %% #fa277c0b
-def _get_tree(mod):
-    return parse(getsource(mod))
+def _get_tree(mod): return parse(getsource(mod))
 
 # %% #72cbc154
 @patch
-def __repr__(self:ast.AST):
-    return unparse(self)
+def __repr__(self:ast.AST): return unparse(self)
 
 @patch
 def _repr_markdown_(self:ast.AST):
@@ -79,7 +76,7 @@ def _is_empty_class(node):
     if len(node.body) != 1: return False
     child = node.body[0]
     if isinstance(child, ast.Pass): return True
-    if isinstance(child, ast.Expr) and isinstance(child.value, (ast.Ellipsis, ast.Str)): return True
+    if isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant) and (child.value.value is ... or isinstance(child.value.value, str)): return True
     return False
 
 # %% #7f34cb57-c780-44a3-b7e8-99d763e51211
@@ -140,12 +137,12 @@ def ast_args(func):
 
 # %% #c7e1ee39
 def _body_ellip(n: ast.AST):
-    stidx = 1 if isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Str) else 0
+    stidx = 1 if isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant) and isinstance(n.body[0].value.value, str) else 0
     n.body[stidx:] = [ast.Expr(ast.Constant(...))]
 
 # %% #741c3d0b
 def _update_func(node, sym):
-    "Replace the parameter list of the source code of a function `f` with a different signature, replace its body with `pass`, and remove any `'delegates'` decorators."
+    "Replace the parameter list of the source code of a function `f` with a different signature, replace its body with `...`, and remove any `'delegates'` decorators."
     # sym_args contains the complete set of node args including any delegates kwargs.
     # when adding the delegates kwargs any annotation with a user-defined type is given a fully qualified name (e.g. mod.submod.func).
     # unfortunately the fully qualified names don't match the import statements in the node tree.
@@ -153,8 +150,7 @@ def _update_func(node, sym):
     # to resolve this issue we replace the annotations of user-defined types with the original annotations.
     sym_args = ast_args(sym)
     node_args = {arg.arg: arg.annotation for arg in node.args.args + node.args.kwonlyargs}
-    for arg in sym_args.args + sym_args.kwonlyargs:
-        arg.annotation = node_args.get(arg.arg, arg.annotation)
+    for arg in sym_args.args + sym_args.kwonlyargs: arg.annotation = node_args.get(arg.arg, arg.annotation)
     node.args = sym_args
     _body_ellip(node)
     node.decorator_list = [d for d in node.decorator_list if decor_id(d) != 'delegates']

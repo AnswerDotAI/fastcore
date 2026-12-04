@@ -35,10 +35,10 @@ __all__ = ['working_directory', 'add_docs', 'docs', 'coll_repr', 'is_bool', 'mas
 # %% #0f974791
 from .imports import *
 from .basics import *
-from functools import lru_cache,wraps
+from functools import wraps
 from contextlib import contextmanager
 from copy import copy
-import random,pickle,inspect
+import random,inspect
 
 # %% #f059df0f
 @contextmanager
@@ -58,8 +58,7 @@ def add_docs(cls, cls_doc=None, **docs):
         if hasattr(f,'__func__'): f = f.__func__ # required for class methods
         f.__doc__ = v
     # List of public callables without docstring
-    nodoc = [c for n,c in vars(cls).items() if callable(c)
-             and not n.startswith('_') and c.__doc__ is None]
+    nodoc = [c for n,c in vars(cls).items() if callable(c) and not n.startswith('_') and c.__doc__ is None]
     assert not nodoc, f"Missing docs: {nodoc}"
     assert cls.__doc__ is not None, f"Missing class docs: {cls}"
 
@@ -141,60 +140,25 @@ class _L_Meta(type):
 class L(GetAttr, CollBase, metaclass=_L_Meta):
     "Behaves like a list of `items` but can also index with list of indices or masks"
     _default='items'
+    __hash__ = None
     def __init__(self,
         items=None, # Initial item, iterable, or `None` (empty `L`); strings, bytes, dicts, arrays, and tensors stay single items unless `use_list=True`
         *rest, # Additional positional items, e.g. `L(1, 2, 3)`
         use_list=False, # `True` forces `list(items)`; `False` wraps scalars/strings/dicts as 1 item; `None` keeps array/DataFrame in place
         match=None # Replicate a 1-item `L` to `len(match)`, or assert lengths match
     ):
-        if (use_list is not None) or not is_array(items):
-            items = listify(items, *rest, use_list=use_list, match=match)
+        if (use_list is not None) or not is_array(items): items = listify(items, *rest, use_list=use_list, match=match)
         super().__init__(items)
 
     @property
     def _xtra(self): return None
     def _new(self, items, *args, **kwargs): return type(self)(items, *args, use_list=None, **kwargs)
-    def __getitem__(self, idx):
-        "Retrieve `idx` (can be list of indices, or mask, or int) items"
-        if isinstance(idx,int) and not hasattr(self.items,'iloc'): return self.items[idx]
-        return self._get(idx) if is_indexer(idx) else self._new(self._get(idx))
-
-    def _get(self, i):
-        if is_indexer(i) or isinstance(i,slice): return getattr(self.items,'iloc',self.items)[i]
-        i = mask2idxs(i)
-        return (self.items.iloc[list(i)] if hasattr(self.items,'iloc')
-                else self.items.__array__()[(i,)] if hasattr(self.items,'__array__')
-                else [self.items[i_] for i_ in i])
-
-    def __setitem__(self, idx, o):
-        "Set `idx` (can be list of indices, or mask, or int) items to `o` (which is broadcast if not iterable)"
-        if isinstance(idx, (int, slice)): self.items[idx] = o
-        else:
-            idx = idx if isinstance(idx,L) else listify(idx)
-            if not is_iter(o): o = [o]*len(idx)
-            for i,o_ in zip(idx,o): self.items[i] = o_
-
-    def __eq__(self,b):
-        if b is None: return False
-        if not hasattr(b, '__iter__'): return False
-        if risinstance('ndarray', b): return array_equal(b, self)
-        if isinstance(b, (str,dict)) or callable(b): return False
-        return all_equal(b,self)
-
     def __iter__(self): return iter(self.items.itertuples() if hasattr(self.items,'iloc') else self.items)
     def __json__(self): return list(self)
     def __contains__(self,b): return b in self.items
     def __reversed__(self): return self._new(reversed(self.items))
-    def __invert__(self): return self._new(not i for i in self)
     def __repr__(self): return repr(self.items)
-    def _repr_pretty_(self, p, cycle):
-        p.text('...' if cycle else repr(self.items) if is_array(self.items) else coll_repr(self))
-    def __mul__ (a,b): return a._new(a.items*b)
-    def __add__ (a,b): return a._new(a.items+listify(b))
-    def __radd__(a,b): return a._new(b)+a
-    def __addi__(a,b):
-        a.items += list(b)
-        return a
+    def _repr_pretty_(self, p, cycle): p.text('...' if cycle else repr(self.items) if is_array(self.items) else coll_repr(self))
 
 # %% #05e35e65
 # Here we are fixing the signature of L. What happens is that the __call__ method on the MetaClass of L shadows the __init__
@@ -204,6 +168,56 @@ L.__signature__ = inspect.signature(_f)
 
 # %% #68e52115
 Sequence.register(L);
+
+# %% #2d7855aa
+@patch
+def __eq__(self:L, b):
+    if b is None: return False
+    if not hasattr(b, '__iter__'): return False
+    if risinstance('ndarray', b): return array_equal(b, self)
+    if isinstance(b, (str,dict,set)) or callable(b): return False
+    return all_equal(b, self)
+
+# %% #1900b13b
+@patch
+def __add__ (a:L, b): return a._new(a.items+listify(b))
+@patch
+def __radd__(a:L, b): return a._new(b)+a
+@patch
+def __iadd__(a:L, b):
+    a.items += listify(b)
+    return a
+
+# %% #6c3ba8f0
+@patch
+def __mul__ (a:L, b): return a._new(a.items*b)
+@patch
+def __invert__(self:L): return self._new(not i for i in self)
+
+# %% #49179347
+@patch
+def _get(self:L, i):
+    if is_indexer(i) or isinstance(i,slice): return getattr(self.items,'iloc',self.items)[i]
+    i = mask2idxs(i)
+    if hasattr(self.items,'iloc'): return self.items.iloc[list(i)]
+    if hasattr(self.items,'__array__'): return self.items.__array__()[(i,)]
+    return [self.items[i_] for i_ in i]
+
+@patch
+def __getitem__(self:L, idx):
+    "Retrieve `idx` (can be list of indices, or mask, or int) items"
+    if isinstance(idx,int) and not hasattr(self.items,'iloc'): return self.items[idx]
+    return self._get(idx) if is_indexer(idx) else self._new(self._get(idx))
+
+# %% #e060689a
+@patch
+def __setitem__(self:L, idx, o):
+    "Set `idx` (can be list of indices, or mask, or int) items to `o` (which is broadcast if not iterable)"
+    if isinstance(idx, (int, slice)): self.items[idx] = o
+    else:
+        idx = idx if isinstance(idx,L) else listify(idx)
+        if not is_iter(o): o = [o]*len(idx)
+        for i,o_ in zip(idx,o): self.items[i] = o_
 
 # %% #d966b525
 @patch
@@ -479,8 +493,7 @@ def _batched(iterable, n):
     "Batch data into tuples of length n. The last batch may be shorter."
     if n < 1: raise ValueError('n must be at least one')
     it = iter(iterable)
-    while batch := tuple(itertools.islice(it, n)):
-        yield batch
+    while batch := tuple(itertools.islice(it, n)): yield batch
 
 # %% #41aefe58
 try: from itertools import batched
@@ -489,7 +502,7 @@ except ImportError: batched = _batched
 # %% #d9f7ffb9
 @patch
 def batched(self:L, n):
-    "Same as `itertools.batched` (but also works on older Python versions"
+    "Same as `itertools.batched` (but also works on older Python versions)"
     return self._new(batched(self, n))
 
 # %% #9e996aec

@@ -92,8 +92,7 @@ def test_ne(a,b):
 # %% #25739b8f
 def is_close(a,b,eps=1e-5):
     "Is `a` within `eps` of `b`"
-    if hasattr(a, '__array__') or hasattr(b,'__array__'):
-        return (abs(a-b)<eps).all()
+    if hasattr(a, '__array__') or hasattr(b,'__array__'): return (abs(a-b)<eps).all()
     if isinstance(a,str) or isinstance(b,str): return a==b
     if isinstance(a, (Iterable,Generator)) or isinstance(b, (Iterable,Generator)):
         missing = object()
@@ -123,7 +122,7 @@ def test_stdout(f, exp, regex=False):
     "Test that `f` prints `exp` to stdout, optionally checking as `regex`"
     s = io.StringIO()
     with redirect_stdout(s): f()
-    if regex: assert re.search(exp, s.getvalue()) is not None, f"regex '{exp}' did not not match stdout '{s.getvalue()}'"
+    if regex: assert re.search(exp, s.getvalue()) is not None, f"regex '{exp}' did not match stdout '{s.getvalue()}'"
     else: test_eq(s.getvalue(), f'{exp}\n' if len(exp) > 0 else '')
 
 # %% #41b5f286

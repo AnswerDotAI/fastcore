@@ -22,7 +22,7 @@ For example, `L` is a drop-in replacement for `list` with extra superpowers:
 
 ```python
 x = L(1,2,3,4)
-test_eq(x[[0,3]], [1,4])               # index with a collection
+test_eq(x[[0,3]], [1,4])
 test_eq(x.map(lambda o:o*2), [2,4,6,8])
 test_eq(x.filter(lambda o:o>2), [3,4])
 x += [5]
@@ -34,7 +34,7 @@ test_eq(x.unique(), [1,2,3,4,5])
 - [Quick tour](https://fastcore.fast.ai/tour.md): A quick tour of a few highlights from fastcore.
 - [fastcore: an underrated Python library](https://gist.githubusercontent.com/hamelsmu/ea9e0519d9a94a4203bcc36043eb01c5/raw/6c0c96a2823d67aecc103206d6ab21c05dcd520a/fastcore:_an_underrated_python_library.md): A tour of some of the features of fastcore."""
 
-__version__ = "2.3.14"
+__version__ = "2.3.19"
 
 
 

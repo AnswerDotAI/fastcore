@@ -32,12 +32,13 @@ def _mk_codes(s, start, typ, fmt=None, **kwargs):
 # %% #ff754020
 # Hardcode `reset_bold=22` since 21 is not always supported
 # See: https://gist.github.com/fnky/458719343aabd01cfb17a3a4f7296797
-style_codes = {**_mk_codes(_regular, 30,  'fg',                default=39),
-               **_mk_codes(_intense, 90,  'fg'),
-               **_mk_codes(_regular, 40,  'bg',    '{}_bg',    default_bg=49),
-               **_mk_codes(_intense, 100, 'bg',    '{}_bg'),
-               **_mk_codes(_fmt,     1,   'fmt'),
-               **_mk_codes(_fmt,     21,  'reset', 'reset_{}', reset=0, reset_bold=22)}
+style_codes = {  # chkstyle: ignore-node
+    **_mk_codes(_regular, 30,  'fg',                default=39),
+    **_mk_codes(_intense, 90,  'fg'),
+    **_mk_codes(_regular, 40,  'bg',    '{}_bg',    default_bg=49),
+    **_mk_codes(_intense, 100, 'bg',    '{}_bg'),
+    **_mk_codes(_fmt,     1,   'fmt'),
+    **_mk_codes(_fmt,     21,  'reset', 'reset_{}', reset=0, reset_bold=22)}
 style_codes = {k:v for k,v in style_codes.items() if '<na>' not in k}
 
 # %% #34a19083
@@ -58,11 +59,7 @@ class Style:
         set_ = ''.join(str(o) for o in self.codes)
         reset = ''.join(sorted('' if o is None else str(o) for o in set(_reset_code(o) for o in self.codes)))
         return set_ + str(obj) + reset
-    def __repr__(self):
-        nm = type(self).__name__
-        res = f'<{nm}: '
-        res += ' '.join(o.name for o in self.codes) if self.codes else 'none'
-        return res+'>'
+    def __repr__(self): return f"<{type(self).__name__}: {' '.join(o.name for o in self.codes) if self.codes else 'none'}>"
 
 # %% #73c4d89c
 S = Style()

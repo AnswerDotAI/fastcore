@@ -13,9 +13,8 @@ import inspect, ast, keyword, traceback
 from collections import abc
 from .utils import *
 from .docments import docments, ann_parts
-from typing import get_origin, get_args, Union, Any, Annotated
+from typing import get_origin, get_args, get_type_hints, Union, Any, Annotated
 from types import UnionType
-from typing import get_type_hints
 from inspect import Parameter, Signature
 from decimal import Decimal
 from uuid import UUID
@@ -58,26 +57,26 @@ def handle_type(t, defs):
     if t is NoneType: return {'type': 'null'}
     if ot in (Union, UnionType): return union_schema(t, defs)
     if t in custom_types: return {'type': 'string', 'format': t.__name__}
-    if ot is dict:
-        args = get_args(t)
-        return {'type': 'object', 'additionalProperties': handle_type(args[1], defs)} if args else {'type': 'object'}
-    if ot is tuple:
-        args = get_args(t)
-        if not args: return {'type': 'array', 'items': {}}
-        if args[-1] is Ellipsis: return {'type': 'array', 'items': handle_type(args[0], defs)}
-        prefix = [handle_type(a, defs) for a in args]
-        items = prefix[0] if all(p == prefix[0] for p in prefix) else {'anyOf': prefix}
-        return {'type': 'array', 'prefixItems': prefix, 'items': items, 'minItems': len(args), 'maxItems': len(args)}
-    if ot in (list, set):
-        args = get_args(t)
-        schema = {'type': 'array', 'items': handle_type(args[0], defs) if args else {'type': 'string'}}
-        if ot is set: schema['uniqueItems'] = True
-        return schema
+    if ot in (dict, tuple, list, set): return _container_schema(ot, get_args(t), defs)
     if isinstance(t, type) and not issubclass(t, (int, float, str, bool)) and t.__module__ != 'builtins' or inspect.isfunction(t):
         defs[t.__name__] = _get_nested_schema(t)
         return {'$ref': f'#/$defs/{t.__name__}'}
     return {'type': _type_str(t)}
 
+# %% #8117a844
+def _container_schema(ot, args, defs):
+    "JSON Schema for `dict`, `tuple`, `list`, or `set` annotations"
+    if ot is dict: return {'type': 'object', 'additionalProperties': handle_type(args[1], defs)} if args else {'type': 'object'}
+    if ot is tuple:
+        if not args: return {'type': 'array', 'items': {}}
+        if args[-1] is Ellipsis: return {'type': 'array', 'items': handle_type(args[0], defs)}
+        prefix = [handle_type(a, defs) for a in args]
+        items = prefix[0] if all(p == prefix[0] for p in prefix) else {'anyOf': prefix}
+        return dict(type='array', prefixItems=prefix, items=items, minItems=len(args), maxItems=len(args))
+    schema = {'type': 'array', 'items': handle_type(args[0], defs) if args else {'type': 'string'}}
+    return schema | {'uniqueItems': True} if ot is set else schema
+
+# %% #e6a91e79
 def _schemable(t, defs=None):
     "JSON Schema for type `t`, or None if `t` has no schema representation"
     try: return handle_type(t, defs)
@@ -156,8 +155,7 @@ def mk_ns(fs):
 # %% #6ef23838
 def _ann_outer(ann, types):
     "Find the outer annotation type if it matches `types`, including inside unions"
-    if (origin := get_origin(ann)) in (Union, UnionType):
-        return first(o for a in get_args(ann) if (o := _ann_outer(a, types)))
+    if (origin := get_origin(ann)) in (Union, UnionType): return first(o for a in get_args(ann) if (o := _ann_outer(a, types)))
     origin = origin or ann
     return origin if isinstance(origin, type) and issubclass(origin, types) else None
 
@@ -167,6 +165,7 @@ def _allows_str(ann):
     if get_origin(ann) in (Union, UnionType): return any(_allows_str(a) for a in get_args(ann))
     return False
 
+# %% #8c886183
 def coerce_inputs(func, inputs):
     "Coerce inputs based on function type annotations, repairing common LLM container mistakes"
     hints = get_type_hints(func) if hasattr(func, '__annotations__') else {}
@@ -174,15 +173,16 @@ def coerce_inputs(func, inputs):
     for k,v in inputs.items():
         ann = hints.get(k)
         if v is None and (p := sig.parameters.get(k)) and p.default is not empty: continue
-        if ann in custom_types: res[k] = ann(v); continue
+        if ann in custom_types:
+            res[k] = ann(v)
+            continue
         cont, arr = _ann_outer(ann, (dict,list,tuple,set)), _ann_outer(ann, (list,tuple,set))
         if cont and isinstance(v, str) and not _allows_str(ann):
             try: v = ast.literal_eval(v)
             except Exception: pass
         if arr and v == {}: v = []
         elif arr and isinstance(v, str) and not _allows_str(ann): v = [v]
-        if isinstance(v, dict) and callable(ann): res[k] = ann(**v)
-        else: res[k] = v
+        res[k] = ann(**v) if isinstance(v, dict) and callable(ann) else v
     return res
 
 # %% #925f462b
@@ -203,7 +203,7 @@ def _norm_nm(nm, repl=''): return re.sub(r'\W', repl, nm)
 def _py_nm(nm):
     nm = _norm_nm(nm, '_')
     if not nm: return '_'
-    if nm and nm[0].isdigit(): nm = f'_{nm}'
+    if nm[0].isdigit(): nm = f'_{nm}'
     if keyword.iskeyword(nm): nm = f'{nm}_'
     return nm
 
@@ -213,8 +213,7 @@ def _nm_map(nms):
     for orig in nms:
         pynm = _py_nm(orig)
         prev = py2orig.get(pynm)
-        if prev is not None and prev != orig:
-            raise ValueError(f'Name collision after sanitizing: {prev!r} and {orig!r} -> {pynm!r}')
+        if prev is not None and prev != orig: raise ValueError(f'Name collision after sanitizing: {prev!r} and {orig!r} -> {pynm!r}')
         py2orig[pynm] = orig
     return py2orig
 

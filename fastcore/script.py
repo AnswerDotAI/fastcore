@@ -112,7 +112,7 @@ def sum_args(a:int=0, b:int=0):
     if is_cli(): print(a+b)
     else: return a+b
 
-test_eq(sum_args(1,2), 3)  # Python call: returns the value, prints nothing
+test_eq(sum_args(1,2), 3)
 ```
 
 Raise `CliError` when a command cannot continue. CLI execution prints its message to stderr and exits with status 1. Python callers can catch the exception:
@@ -159,23 +159,32 @@ def bool_arg(v):
     "Annotation type giving `bool` behavior for CLI args"
     return str2bool(v)
 
+# %% #a78b9059
+def _bool_action(anno, action, d):
+    "Resolve `bool`, `store_true`, and `store_false` annotations into `(anno, action, default, negated)`"
+    if anno==store_true: return None, 'store_true', False, False
+    if anno==store_false: return None, 'store_false', True, False
+    if anno==bool and action is None: return (None, 'store_false', d, True) if d is True else (None, 'store_true', False, False)
+    return anno, action, d, False
+
+def _flag_names(k, opt, negated=False):
+    "CLI flag name(s) and optional argparse `dest` for parameter `k`"
+    name = f'no-{k}' if negated else k
+    if not opt: return name, None
+    name = name.replace('_', '-')
+    short = first(c for c in k if c.isupper())
+    if short is None: return f'--{name}', (k if negated else None)
+    return (f'-{short.lower()}', f'--{name.lower()}'), k
+
 # %% #6785a783
 def _arg_kw(k, anno, doc, default, extra, mv=None):
     "CLI arg name and `add_argument` kwargs for param `k`"
     extra = dict(extra)
     action,d = extra.get('action'),extra.pop('default', default)
-    opt,negated = extra.pop('opt', None),False
-    if   anno==store_true:  action,d,anno = 'store_true',False,None
-    elif anno==store_false: action,d,anno = 'store_false',True,None
-    elif anno==bool and action is None:
-        anno = None
-        if d is True: action,negated = 'store_false',True
-        else: action,d = 'store_true',False
-    if action=='version':
-        if 'version' not in extra and d is not inspect.Parameter.empty: extra['version'] = d
-        return f'--{k.replace("_", "-")}', {'help':doc or '', **extra}
-    kw = {}
-    if action and 'action' not in extra: kw['action'] = action
+    opt = extra.pop('opt', None)
+    anno,action,d,negated = _bool_action(anno, action, d)
+    if action=='version': return f'--{k.replace("_", "-")}', {'help':doc or '', **({'version': d} if d is not inspect.Parameter.empty else {}), **extra}
+    kw = dict(action=action) if action and 'action' not in extra else {}
     if anno is not None:
         kw['type'] = anno
         if isinstance(anno,type) and issubclass(anno,enum.Enum): kw['choices'] = list(anno)
@@ -184,13 +193,8 @@ def _arg_kw(k, anno, doc, default, extra, mv=None):
     if mv and opt and 'type' in kw and 'choices' not in kw and 'choices' not in extra: kw['metavar'] = f'({mv})'
     dshow = repr(d) if isinstance(d,str) and not d.strip() else d
     kw['help'] = (doc or '') + (f" (default: {dshow})" if 'default' in kw else '')
-    if negated: kw['dest'] = k
-    name = f'no-{k}' if negated else k
-    if opt: name = name.replace('_', '-')
-    short = first(c for c in k if c.isupper()) if opt else None
-    if short is None: return f"{'--' if opt else ''}{name}", {**kw, **extra}
-    kw['dest'] = k  # flags are lowercased, so argparse's derived dest would drop the capital
-    return (f'-{short.lower()}', f'--{name.lower()}'), {**kw, **extra}
+    name,dest = _flag_names(k, opt, negated)
+    return name, {**kw, **({'dest': dest} if dest else {}), **extra}
 
 # %% #cceb4486
 class _HelpFormatter(argparse.HelpFormatter):
@@ -200,7 +204,7 @@ class _HelpFormatter(argparse.HelpFormatter):
     def _expand_help(self, action): return self._get_help_string(action)
 
 # %% #2259c093
-def _is_union(t): return get_origin(t) in (Union, types.UnionType) if hasattr(types, 'UnionType') else get_origin(t) is Union
+def _is_union(t): return get_origin(t) in (Union, types.UnionType)
 
 def _union_parser(types):
     "Return a parser that tries each type in sequence"
@@ -212,10 +216,7 @@ def _union_parser(types):
         raise ValueError(f"Could not parse {v!r} as any of {types}")
     return _parse
 
-def _union_type(t):
-    "Get parser for Union types, or None if not a Union"
-    if not _is_union(t): return None
-    return _union_parser(get_args(t))
+def _union_type(t): return _union_parser(get_args(t)) if _is_union(t) else None
 
 # %% #e7d31e68
 def anno2str(t):
@@ -240,6 +241,16 @@ def _pkg_version(func):
         except importlib.metadata.PackageNotFoundError: return None
     return f'{pkg} {ver}'
 
+# %% #a65e82fc
+def _pos_extra(k, v, anno, pos, extra):
+    "Extra argparse options for variadic or `pos`-listed parameters"
+    is_var = v.kind is inspect.Parameter.VAR_POSITIONAL
+    if not (is_var or (pos and k in pos)): return extra
+    if anno in (bool, store_true, store_false):
+        raise ValueError(f"{'variadic' if is_var else 'positional'} param {k!r} can't be a bool: a flag takes no value")
+    base = {'opt': False, 'nargs': '*'} if is_var else {'opt': False, **({'nargs': '?'} if v.default is not inspect.Parameter.empty else {})}
+    return merge(base, extra)
+
 # %% #5e5bea67
 def anno_parser(func, prog:str=None, pos:list=None):
     "Look at params (with type/docments/`Annotated` annotations) in func and return an `ArgumentParser`"
@@ -248,18 +259,13 @@ def anno_parser(func, prog:str=None, pos:list=None):
         if v.kind is inspect.Parameter.VAR_KEYWORD: continue
         anno,meta = ann_parts(v.anno)
         extra = next((o for o in meta if isinstance(o,dict)), {})
-        if v.kind is inspect.Parameter.VAR_POSITIONAL:
-            if anno in (bool,store_true,store_false): raise ValueError(f"variadic param {k!r} can't be a bool: a flag takes no value")
-            extra = merge({'opt':False, 'nargs':'*'}, extra)
-        elif pos and k in pos:
-            if anno in (bool,store_true,store_false): raise ValueError(f"positional param {k!r} can't be a bool: a flag takes no value")
-            extra = merge({'opt':False}, {'nargs':'?'} if v.default is not inspect.Parameter.empty else {}, extra)
+        extra = _pos_extra(k, v, anno, pos, extra)
         mv = anno2str(anno)
         anno = _union_type(anno) or anno
         name,kw = _arg_kw(k, anno, v.docment, v.default, extra, mv)
         p.add_argument(*tuplify(name), **kw)
-    p.add_argument(f"--pdb", help=argparse.SUPPRESS, action='store_true')
-    p.add_argument(f"--xtra", help=argparse.SUPPRESS, type=str)
+    p.add_argument("--pdb", help=argparse.SUPPRESS, action='store_true')
+    p.add_argument("--xtra", help=argparse.SUPPRESS, type=str)
     return p
 
 # %% #75e8a419
@@ -331,6 +337,7 @@ def _run_cli(func, nested, pos=None):
             return res if isinstance(res, int) else None
         except CliError as e: raise SystemExit(str(e))
 
+# %% #cbcc77a0
 def call_parse(func=None, nested=False, pos:list=None):
     "Decorator to create a simple CLI from `func` using `anno_parser`"
     if func is None: return partial(call_parse, nested=nested, pos=pos)

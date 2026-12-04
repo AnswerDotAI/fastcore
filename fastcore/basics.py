@@ -1176,7 +1176,15 @@ def patch_to(cls, as_prop=False, cls_method=False, set_prop=False, static_method
             for o in functools.WRAPPER_ASSIGNMENTS: setattr(nf, o, getattr(f,o))
             nf.__name__,nf.__qualname__ = _nm,f"{c_.__name__}.{_nm}"
             nf.__code__ = nf.__code__.replace(co_qualname=nf.__qualname__)
-            if hasattr(c_, _nm) and not hasattr(c_, onm): setattr(c_, onm, getattr(c_, _nm))
+            if hasattr(c_, _nm) and not hasattr(c_, onm):
+                orig = getattr(c_, _nm)
+                raw = next((b.__dict__[_nm] for b in c_.__mro__ if _nm in b.__dict__), None)
+                # Keep a descriptor only if class lookup resolved to it.
+                if isinstance(raw, staticmethod) and orig is raw.__func__: orig = raw
+                if isinstance(raw, (classmethod, _clsmethod)) and isinstance(orig, MethodType):
+                    func = raw.f if isinstance(raw, _clsmethod) else raw.__func__
+                    if orig.__self__ is c_ and orig.__func__ is func: orig = raw
+                setattr(c_, onm, orig)
             attr = (_clsmethod(nf) if cls_method else staticmethod(nf) if static_method else
                 getattr(c_, _nm).setter(nf) if set_prop else property(nf) if as_prop else nf)
             setattr(c_, _nm, attr)

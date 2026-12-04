@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.18
+
+### New Features
+
+- Add `merge_ranges`, `context_ranges`, and `is_export_call`; pass args/kwargs in instantiate ([#1005](https://github.com/AnswerDotAI/fastcore/issues/1005))
+
+
 ## 2.3.17
 
 ### New Features

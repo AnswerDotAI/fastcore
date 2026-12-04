@@ -53,6 +53,7 @@ description = "Python supercharged for fastai development"
 open-graph = true
 twitter-card = true
 toc = true
+api-dir = ""
 exclude = ["fastcore", "files", "parallel_test.py", "test_py2pyi.py", "test_py2pyi.pyi"]
 
 [[tool.fastship.tools]]

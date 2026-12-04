@@ -49,33 +49,37 @@ class PyDef:
     @property
     def end_lineno(self): return getattr(self.node, 'end_lineno', None)
     @property
-    def start_lineno(self):
-        decs = getattr(self.node, 'decorator_list', ())
-        return min((self.node.lineno, *(d.lineno for d in decs))) if hasattr(self.node, 'lineno') else 1
-    @property
     def is_public(self): return bool(self.name) and not self.name.startswith('_')
     @property
     def all_defs(self): return L(o for d in self.defs for o in (d, *d.all_defs))
-    @property
-    def source(self):
-        if self._src is None: return None
-        if isinstance(self.node, ast.Module): return self._src
-        return ''.join(self._src.splitlines(keepends=True)[self.start_lineno-1:self.end_lineno])
-    def __repr__(self):
-        k = type(self.node).__name__
-        return f'{type(self).__name__}({k}, {self.qualname!r})' if self.qualname else f'{type(self).__name__}({k})'
+    def __repr__(self): return f"{type(self).__name__}({type(self.node).__name__}" + (f", {self.qualname!r})" if self.qualname else ')')
 
-# %% #64e8c55d
+# %% #ce4caf64
+@patch(as_prop=True)
+def start_lineno(self:PyDef):
+    decs = getattr(self.node, 'decorator_list', ())
+    return min((self.node.lineno, *(d.lineno for d in decs))) if hasattr(self.node, 'lineno') else 1
+
+@patch(as_prop=True)
+def source(self:PyDef):
+    if self._src is None: return None
+    if isinstance(self.node, ast.Module): return self._src
+    return ''.join(self._src.splitlines(keepends=True)[self.start_lineno-1:self.end_lineno])
+
+# %% #0dba877d
 def _assign_names(t):
+    "Bound variable names extracted from an assignment target AST node"
     if isinstance(t, ast.Name): return [t.id]
     if isinstance(t, (ast.Tuple, ast.List)): return [nm for e in t.elts for nm in _assign_names(e)]
     if isinstance(t, ast.Starred): return _assign_names(t.value)
     return []
 
 def _lit(node):
+    "Return `(True, value)` if `node` is a Python literal, else `(False, None)`"
     try: return True, ast.literal_eval(node)
     except (ValueError, TypeError): return False, None
 
+# %% #64e8c55d
 class PyMod(PyDef):
     "Structured view of a parsed Python module: docstring, definitions, assignments, and literals"
     def __init__(self, node, src=None):
@@ -131,12 +135,10 @@ def patch_targets(
     "Target class names for a `@patch` or `@patch_to` function, or `[]`"
     node = o.node if isinstance(o, PyDef) else o
     if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)): return []
-    d = first(d for d in node.decorator_list if decor_id(d) in ('patch', 'patch_to'))
-    if not d: return []
+    if not (d := first(d for d in node.decorator_list if decor_id(d) in ('patch', 'patch_to'))): return []
     if decor_id(d) == 'patch':
         args = node.args.posonlyargs or node.args.args
-        ann = args[0].annotation if args else None
-        return _target_names(ann) if ann else []
+        return _target_names(args[0].annotation) if args and args[0].annotation else []
     if isinstance(d, ast.Call):
         arg = d.args[0] if d.args else first(k.value for k in d.keywords if k.arg == 'cls')
         return _target_names(arg) if arg else []

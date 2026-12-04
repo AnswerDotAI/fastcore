@@ -63,10 +63,7 @@ def _mk_param(name, required, anno=None, default=Parameter.empty):
     if default is Parameter.empty: default = Parameter.empty if required else UNSET
     return Parameter(name, kind=Parameter.POSITIONAL_OR_KEYWORD, default=default, annotation=anno)
 
-def _sort_key(o):
-    if o.default is Parameter.empty: return 0
-    if o.default is UNSET: return 1
-    return 2
+def _sort_key(o): return 0 if o.default is Parameter.empty else 1 if o.default is UNSET else 2
 
 def mk_sig(op, sparams=None, defaults=None):
     "An operation signature with parameter descriptions in `Annotated`; `defaults` makes those params optional"

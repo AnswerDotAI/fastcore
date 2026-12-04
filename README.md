@@ -31,7 +31,7 @@ For example, [`L`](https://fastcore.fast.ai/foundation.html#l) is a drop-in repl
 
 ```python
 x = L(1,2,3,4)
-test_eq(x[[0,3]], [1,4])               # index with a collection
+test_eq(x[[0,3]], [1,4])
 test_eq(x.map(lambda o:o*2), [2,4,6,8])
 test_eq(x.filter(lambda o:o>2), [3,4])
 x += [5]
@@ -58,11 +58,11 @@ To get started, we recommend you read through [the fastcore tour](https://fastco
 
 ## Contributing
 
-After you clone this repository, please run `nbdev_install_hooks` in your terminal. This sets up git hooks, which clean up the notebooks to remove the extraneous stuff stored in the notebooks (e.g. which cells you ran) which causes unnecessary merge conflicts.
+After you clone this repository, configure `fastship`'s Git diff and merge drivers (see [Git-Friendly Jupyter](https://ship.fast.ai/tutorials/git_friendly_jupyter.html)) and run `ship-clean` to strip superfluous notebook metadata and avoid merge conflicts.
 
-To run the tests in parallel, launch `nbdev_test`.
+To run the tests in parallel, launch `ship-test`.
 
 Before submitting a PR, check that the local library and notebooks match.
 
-- If you made a change to the notebooks in one of the exported cells, you can export it to the library with `nbdev_prepare`.
-- If you made a change to the library, you can export it back to the notebooks with `nbdev_update`.
+- If you made a change to the notebooks in one of the exported cells, you can export it to the library with `ship-prepare`.
+- If you made a change to the library, you can export it back to the notebooks with `ship-sync`.

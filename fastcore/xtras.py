@@ -68,7 +68,7 @@ from .ansi import strip_ansi
 
 from importlib import import_module
 from functools import wraps
-import string,struct,time,dataclasses,json
+import inspect,string,struct,time,dataclasses,json
 from enum import Enum
 from contextlib import contextmanager,ExitStack
 from datetime import date, datetime, time as dt_time, timezone
@@ -1393,7 +1393,7 @@ def dataclass_src(cls):
 # %% #1e9a46ab
 def nullable_dc(cls):
     "Like `dataclass`, but default of `UNSET` added to fields without defaults"
-    for k,v in get_annotations_ex(cls)[0].items():
+    for k,v in inspect.get_annotations(cls).items():
         if not hasattr(cls,k): setattr(cls, k, field(default=UNSET))
     return dataclass(cls)
 
@@ -1424,7 +1424,7 @@ def flexiclass(
 ) -> dataclass:
     "Convert `cls` into a `dataclass` like `make_nullable`. Converts in place and also returns the result."
     if is_dataclass(cls): return make_nullable(cls)
-    for k,v in get_annotations_ex(cls)[0].items():
+    for k,v in inspect.get_annotations(cls).items():
         if not hasattr(cls,k) or getattr(cls,k) is MISSING: setattr(cls, k, field(default=UNSET))
     return dataclass(cls, init=True, repr=True, eq=True, order=False, unsafe_hash=False, frozen=False)
 

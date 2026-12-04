@@ -27,7 +27,7 @@ Docs: https://fastcore.fast.ai/tools.md"""
 # %% auto #0
 __all__ = ['file_insert_line', 'file_str_replace', 'file_strs_replace', 'file_replace_lines', 'file_del_lines',
            'file_ast_replace', 'insert_line', 'str_replace', 'strs_replace', 'replace_lines', 'del_lines', 'line_hash',
-           'lnhash', 'lnhash_at', 'JournalStat', 'Journal', 'journal', 'init_journal', 'record_edit', 'view_lines',
+           'lnhash', 'lnhash_at', 'JournalStat', 'Journal', 'record_edit', 'journal', 'init_journal', 'view_lines',
            'view_file', 'create_file', 'file_edit', 'ast_replace']
 
 # %% #578246d2
@@ -61,6 +61,16 @@ def _norm_lines(n:int, start:int=None, end:int=None):
     if not (start <= end <= n): raise ValueError(f'Invalid end line {end}. Valid range: {start}-{n}')
     return start, end
 
+# %% #de6955ee
+def _str_repl(s, old_str, new_str, n_matches=None, pat=None, label=''):
+    "Replace `old_str` (or compiled `pat`) in `s`, raising `ValueError` if absent"
+    def _err(): return ValueError(f"Failed to find {old_str!r}{label} in: {s[:200]!r}" + ('...' if len(s)>200 else ''))
+    if pat:
+        if not pat.search(s): raise _err()
+        return pat.sub(new_str, s, count=n_matches or 0)
+    if old_str not in s: raise _err()
+    return s.replace(old_str, new_str) if n_matches is None else s.replace(old_str, new_str, n_matches)
+
 # %% #c2764d2a
 def str_replace(
     text:str,
@@ -75,24 +85,17 @@ def str_replace(
 ):
     "Replace occurrence(s) of old_str with new_str"
     pat = re.compile(old_str) if use_regex else None
-    def _repl(s, label=''):
-        def _err(s): return ValueError(f"Failed to find {old_str!r}{label} in: {s[:200]!r}" + ('...' if len(s)>200 else ''))
-        if pat:
-            if not pat.search(s): raise _err(s)
-            return pat.sub(new_str, s, count=n_matches or 0)
-        if s.count(old_str) == 0: raise _err(s)
-        return s.replace(old_str, new_str) if n_matches is None else s.replace(old_str, new_str, n_matches)
     if re_filter or start_line is not None or end_line is not None:
         lines = text.splitlines(True)
         s,e = _norm_lines(len(lines), start_line, end_line)
         s -= 1
-        if not re_filter: return ''.join(lines[:s]) + _repl(''.join(lines[s:e]), f' in lines {s+1}-{e}') + ''.join(lines[e:])
+        if not re_filter: return ''.join(lines[:s]) + _str_repl(''.join(lines[s:e]), old_str, new_str, n_matches, pat, f' in lines {s+1}-{e}') + ''.join(lines[e:])
         fpat = re.compile(re_filter)
         matched = [i for i in range(s,e) if bool(fpat.search(lines[i])) != invert_filter]
         if not matched: return text
-        for i in matched: lines[i] = _repl(lines[i], f' on line {i+1}')
+        for i in matched: lines[i] = _str_repl(lines[i], old_str, new_str, n_matches, pat, f' on line {i+1}')
         return ''.join(lines)
-    return _repl(text)
+    return _str_repl(text, old_str, new_str, n_matches, pat)
 
 # %% #15e1f6e9
 __pyskill_params__ = {'replace_params': ('start_line', 'end_line', 'n_matches', 're_filter', 'invert_filter', 'use_regex')}
@@ -113,7 +116,7 @@ def strs_replace(
     if not isinstance(old_strs, list): raise ValueError(f"`old_strs` should be a list[str] but got {type(old_strs)}")
     if not isinstance(new_strs, list): raise ValueError(f"`new_strs` should be a list[str] but got {type(new_strs)}")
     if len(old_strs) != len(new_strs): raise ValueError(f"Length mismatch: {len(old_strs)} old_strs vs {len(new_strs)} new_strs")
-    for idx,(old_str,new_str) in enumerate(zip(old_strs, new_strs)):
+    for old_str,new_str in zip(old_strs, new_strs):
         text = str_replace(text, old_str, new_str, start_line=start_line, end_line=end_line,
             n_matches=n_matches, re_filter=re_filter, invert_filter=invert_filter, use_regex=use_regex)
     return text
@@ -201,6 +204,7 @@ class JournalStat(_Verbatim, dict):
         rows = [(a, r, p) for p,(a,r) in self.items()] + [(*self.total, 'total')]
         return '\n'.join(['  added removed     net'] + [f'{a:7} {r:7} {a-r:+7}  {p}' for a,r,p in rows])
 
+# %% #c6c48e9d
 class Journal(_Verbatim, list):
     "Edit records, oldest first: dicts with `time`, `author`, `path`, `cell`, `added`, `removed` and `diff`, displayed one row each"
     def __str__(self):
@@ -221,29 +225,6 @@ class Journal(_Verbatim, list):
     def diff(self)->PrettyString:
         "Every recorded hunk in full, oldest first"
         return PrettyString('\n'.join(r['diff'] for r in self))
-
-# %% #95e7799b
-def journal(
-    path=None, # Journal directory or one author's `.jsonl` file (defaults to `EDIT_JOURNAL`; expands `~`)
-    author:str=None, # Only this author's records
-    since:float=None, # Only records written at or after this time, in seconds since the epoch
-)->Journal:
-    "Edit records under `path` (or `EDIT_JOURNAL`), oldest first"
-    if not (path := path or os.environ.get('EDIT_JOURNAL')): raise ValueError('EDIT_JOURNAL is not set and no path was given')
-    p = Path(path).expanduser()
-    files = [p] if p.is_file() else sorted(p.glob('*.jsonl'))
-    recs = [json.loads(l) for f in files for l in f.read_text().splitlines() if l]
-    recs = [r for r in recs if (author is None or r['author']==author) and (since is None or r['time']>=since)]
-    return Journal(sorted(recs, key=lambda r: r['time']))
-
-def init_journal():
-    "Default `EDIT_JOURNAL` and `EDIT_AUTHOR` from active harness or `jupygate` env vars"
-    if sid := os.environ.get('CLAUDE_CODE_SESSION_ID') or os.environ.get('CODEX_THREAD_ID'):
-        os.environ.setdefault('EDIT_JOURNAL', f'/tmp/edit-journal/{sid}')
-        os.environ.setdefault('EDIT_AUTHOR', os.environ.get('JUPYGATE_AGENT') or 'main')
-    elif os.environ.get('JUPYGATE_LAUNCHER') == 'mcp':
-        os.environ.setdefault('EDIT_JOURNAL', '/tmp/edit-journal/mcp')
-        os.environ.setdefault('EDIT_AUTHOR', os.environ.get('JUPYGATE_AGENT') or os.environ.get('JUPYGATE_KERNEL_ID') or 'unknown')
 
 # %% #a1e6889f
 def record_edit(
@@ -268,6 +249,29 @@ def record_edit(
     d.mkdir(parents=True, exist_ok=True)
     rec = dict(time=time.time(), author=author, path=p, cell=cell, added=added, removed=removed, diff='\n'.join([f'--- {lbl}', f'+++ {lbl}', *rows]))
     with open(d/f'{name}.jsonl', 'a', encoding='utf-8') as f: f.write(json.dumps(rec) + '\n')
+
+# %% #95e7799b
+def journal(
+    path=None, # Journal directory or one author's `.jsonl` file (defaults to `EDIT_JOURNAL`; expands `~`)
+    author:str=None, # Only this author's records
+    since:float=None, # Only records written at or after this time, in seconds since the epoch
+)->Journal:
+    "Edit records under `path` (or `EDIT_JOURNAL`), oldest first"
+    if not (path := path or os.environ.get('EDIT_JOURNAL')): raise ValueError('EDIT_JOURNAL is not set and no path was given')
+    p = Path(path).expanduser()
+    files = [p] if p.is_file() else sorted(p.glob('*.jsonl'))
+    recs = [json.loads(l) for f in files for l in f.read_text().splitlines() if l]
+    recs = [r for r in recs if (author is None or r['author']==author) and (since is None or r['time']>=since)]
+    return Journal(sorted(recs, key=lambda r: r['time']))
+
+def init_journal():
+    "Default `EDIT_JOURNAL` and `EDIT_AUTHOR` from active harness or `jupygate` env vars"
+    if sid := os.environ.get('CLAUDE_CODE_SESSION_ID') or os.environ.get('CODEX_THREAD_ID'):
+        os.environ.setdefault('EDIT_JOURNAL', f'/tmp/edit-journal/{sid}')
+        os.environ.setdefault('EDIT_AUTHOR', os.environ.get('JUPYGATE_AGENT') or 'main')
+    elif os.environ.get('JUPYGATE_LAUNCHER') == 'mcp':
+        os.environ.setdefault('EDIT_JOURNAL', '/tmp/edit-journal/mcp')
+        os.environ.setdefault('EDIT_AUTHOR', os.environ.get('JUPYGATE_AGENT') or os.environ.get('JUPYGATE_KERNEL_ID') or 'unknown')
 
 # %% #806c957b
 def view_lines(
@@ -331,7 +335,7 @@ def file_edit(f, name=None):
         try: new_text = f(text, *args, **kw)
         except ValueError as e: return PrettyString(f'error: {e}')
         record_edit(path, text, new_text)
-        Path(path).write_text(new_text)
+        path.write_text(new_text)
         diff = str_diff(text, new_text)
         return PrettyString(diff or 'none: No changes.')
     res = splice_sig(wrapper, f, 'text')

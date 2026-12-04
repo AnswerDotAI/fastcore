@@ -22,7 +22,7 @@ For example, `L` is a drop-in replacement for `list` with extra superpowers:
 
 ```python
 x = L(1,2,3,4)
-test_eq(x[[0,3]], [1,4])               # index with a collection
+test_eq(x[[0,3]], [1,4])
 test_eq(x.map(lambda o:o*2), [2,4,6,8])
 test_eq(x.filter(lambda o:o>2), [3,4])
 x += [5]

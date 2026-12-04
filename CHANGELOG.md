@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.17
+
+### New Features
+
+- Refactor modules for style, drop `get_annotations_ex`, add `running_loop`, support stacked delegates, fix L/net/xml edge cases ([#1004](https://github.com/AnswerDotAI/fastcore/issues/1004))
+
+
 ## 2.3.16
 
 ### New Features

@@ -51,14 +51,14 @@ __all__ = ['defaults', 'null', 'num_methods', 'rnum_methods', 'inum_methods', 'a
            'last_index', 'filter_dict', 'filter_keys', 'filter_values', 'cycle', 'zip_cycle', 'sorted_ex', 'not_',
            'argwhere', 'filter_ex', 'range_of', 'renumerate', 'first', 'last', 'only', 'nested_attr',
            'nested_setdefault', 'nested_callable', 'nested_idx', 'set_nested_idx', 'val2idx', 'uniqueify',
-           'loop_first_last', 'loop_first', 'loop_last', 'first_match', 'last_match', 'joins', 'fastuple', 'bind',
-           'mapt', 'map_ex', 'compose', 'maps', 'partialler', 'instantiate', 'using_attr', 'negate', 'fail_clean',
-           'dstar', 'copy_func', 'patch_to', 'patch', 'extend_enum', 'compile_re', 'ImportEnum', 'StrEnum', 'str_enum',
-           'ValEnum', 'Stateful', 'NotStr', 'PrettyString', 'FullString', 'even_mults', 'num_cpus', 'add_props',
-           'str2bool', 'str2int', 'str2float', 'str2list', 'str2date', 'str2dt', 'to_bool', 'to_int', 'to_float',
-           'to_list', 'to_date', 'typed', 'exec_new', 'exec_import', 'kindsort', 'sig_with_params', 'fdelegates',
-           'xdumps', 'revive_dates', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'add', 'sub', 'mul', 'truediv', 'is_',
-           'is_not', 'mod']
+           'loop_first_last', 'loop_first', 'loop_last', 'first_match', 'last_match', 'joins', 'merge_ranges',
+           'context_ranges', 'fastuple', 'bind', 'mapt', 'map_ex', 'compose', 'maps', 'partialler', 'instantiate',
+           'using_attr', 'negate', 'fail_clean', 'dstar', 'copy_func', 'patch_to', 'patch', 'extend_enum', 'compile_re',
+           'ImportEnum', 'StrEnum', 'str_enum', 'ValEnum', 'Stateful', 'NotStr', 'PrettyString', 'FullString',
+           'even_mults', 'num_cpus', 'add_props', 'str2bool', 'str2int', 'str2float', 'str2list', 'str2date', 'str2dt',
+           'to_bool', 'to_int', 'to_float', 'to_list', 'to_date', 'typed', 'exec_new', 'exec_import', 'kindsort',
+           'sig_with_params', 'fdelegates', 'xdumps', 'revive_dates', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'add', 'sub',
+           'mul', 'truediv', 'is_', 'is_not', 'mod']
 
 # %% #0e91ed82
 from .imports import *
@@ -898,6 +898,40 @@ def joins(sep, its):
     "Sugar for `sep.join(map(str, its))`"
     return sep.join(map(str, its))
 
+# %% #70285651
+def merge_ranges(
+    ranges,          # Iterable of `(start, stop)` half-open intervals
+    lo:int=None,     # Optional lower clamp bound
+    hi:int=None,     # Optional upper clamp bound
+    gaps:bool=False, # Include omitted count since previous range as 3rd tuple item?
+)->list[tuple]:      # Sorted disjoint `(start, stop)` tuples (or `(start, stop, gap)` when `gaps=True`)
+    "Sort and merge overlapping or adjacent half-open `(start, stop)` ranges, optionally clamping to `[lo, hi]`"
+    res = []
+    for a,b in sorted(ranges):
+        if lo is not None: a = max(lo, a)
+        if hi is not None: b = min(hi, b)
+        if a >= b: continue
+        if res and a <= res[-1][1]: res[-1] = (res[-1][0], max(res[-1][1], b))
+        else: res.append((a, b))
+    if not gaps: return res
+    return [(a, b, a - res[i-1][1] if i else 0) for i,(a,b) in enumerate(res)]
+
+# %% #5d8da900
+def context_ranges(
+    n,               # Total length `int`, or a collection whose `len` is used
+    idxs,            # Iterable of 0-based match indices, or predicate `callable` when `n` is a collection
+    before:int=0,    # Items to include before each match
+    after:int=None,  # Items to include after each match (defaults to `before`)
+    gaps:bool=False, # Include omitted count since previous range as 3rd tuple item?
+)->list[tuple]:      # Sorted disjoint `(start, stop)` tuples (or `(start, stop, gap)` when `gaps=True`)
+    "Merged `(start, stop)` index ranges covering `idxs` with `before`/`after` context, clamped to `[0, n]`"
+    if after is None: after = before
+    if callable(idxs):
+        items = n if isinstance(n, Sequence) else list(n)
+        n, idxs = len(items), [i for i,o in enumerate(items) if idxs(o)]
+    elif not isinstance(n, int): n = len(n)
+    return merge_ranges(((i-before, i+after+1) for i in idxs if 0 <= i < n), 0, n, gaps=gaps)
+
 # %% #ceee41f4
 class fastuple(tuple):
     "A `tuple` with elementwise ops and more friendly __init__ behavior"
@@ -1016,9 +1050,9 @@ def partialler(f, *args, order=None, **kwargs):
     return fnew
 
 # %% #5799573d
-def instantiate(t):
-    "Instantiate `t` if it's a type, otherwise do nothing"
-    return t() if isinstance(t, type) else t
+def instantiate(t, *args, **kwargs):
+    "Instantiate `t` with `args`/`kwargs` if it's a type, otherwise return `t`"
+    return t(*args, **kwargs) if isinstance(t, type) else t
 
 # %% #446ddc5f
 def _using_attr(f, attr, x): return f(getattr(x,attr))

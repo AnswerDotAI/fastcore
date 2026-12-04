@@ -19,7 +19,8 @@ __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace',
            'join_out', 'mk_stream', 'mk_error', 'mk_result', 'mk_display', 'concat_streams', 'preferred_msg_out',
            'render_output', 'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'Notebook',
            'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge',
-           'update_cell', 'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out', 'msgs2outs']
+           'update_cell', 'is_export_call', 'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out',
+           'msgs2outs']
 
 # %% #954ca1aa
 from .basics import *
@@ -847,8 +848,8 @@ def find_cells(self:Notebook,
     if ids: ids = {_nb_cell(self.nb, i.strip() if isinstance(i,str) else i.id).id for i in (ids.split(',') if isinstance(ids,str) else ids)}
     cs = self.cells
     idxs = [i for i,c in enumerate(cs) if (not pat or re.search(pat, c.source)) and (not cell_type or c.cell_type==cell_type) and (not ids or c.id in ids)]
-    keep = sorted({j for i in idxs for j in range(max(0,i-before), min(len(cs),i+after+1))})
-    return FoundCells([cs[j] for j in keep], matched={cs[i].id for i in idxs}, maxlen=maxlen)
+    keep = [c for lo,hi in context_ranges(cs, idxs, before, after) for c in cs[lo:hi]]
+    return FoundCells(keep, matched={cs[i].id for i in idxs}, maxlen=maxlen)
 
 # %% #cb639e77
 def find_cells(
@@ -905,6 +906,15 @@ def update_cell(
     write_nb(nb, path)
     return PrettyString(str_diff(before, _snap()) or 'none: No changes.')
 
+# %% #95c52220
+def is_export_call(src:str) -> bool:
+    "Return `True` when code cell source `src` calls `nbdev_export` or `ship_export`."
+    names = ('nbdev_export', 'ship_export')
+    if not src or not any(f'{n}(' in src for n in names): return False
+    try: tree = ast.parse(src)
+    except SyntaxError: return True
+    return any(isinstance(n, ast.Call) and (getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)) in names for n in ast.walk(tree))
+
 # %% #4db01b15
 def fm_default_eval(fm, default_eval:bool=True):
     "Participation default for cells without their own `eval` directive: the notebook-level `eval` directive in frontmatter mapping `fm` if given, else `default_eval`"
@@ -916,7 +926,7 @@ def fm_default_eval(fm, default_eval:bool=True):
 def does_cell_eval(cell, default:bool, directives=None):
     "Does this cell run? Use its eval directive (from saved `directives` when supplied), else `default`; tagged skip-execution cells never run."
     if 'skip-execution' in getattr(cell, 'metadata', {}).get('tags', []): return False
-    if any(k+'(' in cell.source for k in ('nbdev_export', 'ship_export')): return False
+    if is_export_call(cell.source): return False
     v = cell.directive('eval') if directives is None else directives.get('eval')
     if v in ('','true','True'): return True  # '' covers bare `#| eval` and `eval: true`, which parse identically
     if v in ('false','False'): return False

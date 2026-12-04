@@ -70,6 +70,7 @@ from datetime import date,datetime,time
 from uuid import UUID
 from pathlib import PurePath
 from collections import abc
+from abc import ABCMeta, update_abstractmethods
 from types import UnionType
 
 # %% #c377c985
@@ -1162,6 +1163,8 @@ def copy_func(f):
 class _clsmethod:
     def __init__(self, f): self.f = f
     def __get__(self, _, f_cls): return MethodType(self.f, f_cls)
+    @property
+    def __isabstractmethod__(self): return getattr(self.f, '__isabstractmethod__', False)
 
 # %% #3f2733ef
 def patch_to(cls, as_prop=False, cls_method=False, set_prop=False, static_method=False, nm=None, glb=None):
@@ -1172,14 +1175,19 @@ def patch_to(cls, as_prop=False, cls_method=False, set_prop=False, static_method
         onm = '_orig_'+_nm
         classes = (cls,) if isinstance(cls, type) else tuplify(cls)
         for c_ in classes:
+            is_abc = isinstance(c_, ABCMeta)
             nf = copy_func(f)
             for o in functools.WRAPPER_ASSIGNMENTS: setattr(nf, o, getattr(f,o))
             nf.__name__,nf.__qualname__ = _nm,f"{c_.__name__}.{_nm}"
             nf.__code__ = nf.__code__.replace(co_qualname=nf.__qualname__)
-            if hasattr(c_, _nm) and not hasattr(c_, onm): setattr(c_, onm, getattr(c_, _nm))
+            if hasattr(c_, _nm) and not hasattr(c_, onm):
+                orig = getattr(c_, _nm)
+                # Abstract aliases would themselves become required methods.
+                if not is_abc or not getattr(orig, '__isabstractmethod__', False): setattr(c_, onm, orig)
             attr = (_clsmethod(nf) if cls_method else staticmethod(nf) if static_method else
                 getattr(c_, _nm).setter(nf) if set_prop else property(nf) if as_prop else nf)
             setattr(c_, _nm, attr)
+            if is_abc: update_abstractmethods(c_)
         return glb.get(_nm, builtins.__dict__.get(_nm, None))
     return _inner
 

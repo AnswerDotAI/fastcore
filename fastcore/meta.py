@@ -32,10 +32,8 @@ __all__ = ['test_sig', 'FixSigMeta', 'PrePostInitMeta', 'AutoInit', 'NewChkMeta'
 # %% #d26e95dd
 from .imports import *
 from .basics import *
-from contextlib import contextmanager
 from functools import wraps
 from inspect import signature, Parameter
-from copy import copy
 
 import inspect
 
@@ -88,8 +86,7 @@ class BypassNewMeta(FixSigMeta):
     "Metaclass: casts `x` to this class if it's of type `cls._bypass_type`"
     def __call__(cls, x=None, *args, **kwargs):
         if hasattr(cls, '_new_meta'): x = cls._new_meta(x, *args, **kwargs)
-        elif not isinstance(x,getattr(cls,'_bypass_type',object)) or len(args) or len(kwargs):
-            x = super().__call__(*((x,)+args), **kwargs)
+        elif not isinstance(x,getattr(cls,'_bypass_type',object)) or len(args) or len(kwargs): x = super().__call__(*((x,)+args), **kwargs)
         if cls!=x.__class__: x.__class__ = cls
         return x
 
@@ -100,7 +97,7 @@ def empty2none(p):
 
 # %% #dbdb8fb6
 def anno_dict(f):
-    "`__annotation__ dictionary with `empty` cast to `None`, returning empty if doesn't exist"
+    "`__annotations__` dictionary with `empty` cast to `None`, returning empty if doesn't exist"
     return {k:empty2none(v) for k,v in getattr(f, '__annotations__', {}).items()}
 
 # %% #3329b204
@@ -108,7 +105,7 @@ def _mk_param(n,d=None): return inspect.Parameter(n, inspect.Parameter.KEYWORD_O
 
 # %% #96f39b59
 def use_kwargs_dict(keep=False, **kwargs):
-    "Decorator: replace `**kwargs` in signature with `names` params"
+    "Decorator: replace `**kwargs` in signature with params from `kwargs`"
     def _f(f):
         sig = inspect.signature(f)
         sigd = dict(sig.parameters)
@@ -151,7 +148,7 @@ def _del_params(
 ):
     "Get keyword-only params from `to_f` not already in `sig`, excluding `but`"
     s2 = {k:v.replace(kind=Parameter.KEYWORD_ONLY) for k,v in inspect.signature(to_f).parameters.items()
-          if v.default != Parameter.empty and k not in sig.parameters and k not in but}
+        if v.default != Parameter.empty and k not in sig.parameters and k not in but}
     if sort_args: s2 = dict(sorted(s2.items()))
     return s2
 
@@ -169,9 +166,9 @@ def delegates(
         if hasattr(from_f,'__delwrap__'): return f
         sig = inspect.signature(from_f)
         s2 = _del_params(to_f, sig, but, sort_args)
-        anno = {k:v for k,v in getattr(to_f, "__annotations__", {}).items()
-            if k not in sig.parameters and k not in but}
+        anno = {k:v for k,v in getattr(to_f, "__annotations__", {}).items() if k not in sig.parameters and k not in but}
         from_f.__signature__ = sig_with_params(sig, remove=None if keep else 'kwargs', **s2)
+        from_f.__delwraps__ = getattr(from_f, '__delwraps__', ()) + (to_f,)
         if not keep: from_f.__delwrap__ = to_f
         if hasattr(from_f, '__annotations__'): from_f.__annotations__.update(anno)
         if not from_f.__doc__ and to_f.__doc__: from_f.__doc__ = to_f.__doc__
@@ -211,11 +208,9 @@ def _funcs_kwargs(cls, as_method):
     old_init = cls.__init__
     def _init(self, *args, **kwargs):
         for k in cls._methods:
-            arg = kwargs.pop(k,None)
-            if arg is not None:
-                if as_method: arg = method(arg)
-                if isinstance(arg,MethodType): arg = MethodType(arg.__func__, self)
-                setattr(self, k, arg)
+            if (arg := kwargs.pop(k, None)) is None: continue
+            if as_method or isinstance(arg, MethodType): arg = MethodType(getattr(arg, '__func__', arg), self)
+            setattr(self, k, arg)
         old_init(self, *args, **kwargs)
     functools.update_wrapper(_init, old_init)
     cls.__init__ = use_kwargs(cls._methods)(_init)
@@ -225,8 +220,7 @@ def _funcs_kwargs(cls, as_method):
 # %% #569a450d
 def funcs_kwargs(as_method=False):
     "Replace methods in `cls._methods` with those from `kwargs`"
-    if callable(as_method): return _funcs_kwargs(as_method, False)
-    return partial(_funcs_kwargs, as_method=as_method)
+    return _funcs_kwargs(as_method, False) if callable(as_method) else partial(_funcs_kwargs, as_method=as_method)
 
 # %% #47fe29a9
 def metadec(d):

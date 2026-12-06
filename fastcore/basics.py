@@ -42,23 +42,23 @@ __all__ = ['defaults', 'null', 'num_methods', 'rnum_methods', 'inum_methods', 'a
            'type_map', 'ifnone', 'req', 'maybe_attr', 'basic_repr', 'BasicRepr', 'is_array', 'listify', 'tuplify',
            'true', 'NullType', 'tonull', 'get_class', 'mk_class', 'wrap_class', 'ignore_exceptions', 'exec_local',
            'risinstance', 'ver2tuple', 'Inf', 'in_', 'ret_true', 'ret_false', 'stop', 'gen', 'chunked', 'otherwise',
-           'custom_dir', 'adict', 'AttrDict', 'AttrDictDefault', 'NS', 'get_annotations_ex', 'eval_type', 'type_hints',
-           'annotations', 'anno_ret', 'signature_ex', 'union2tuple', 'argnames', 'with_cast', 'store_attr', 'init_args',
-           'attrdict', 'properties', 'id_words', 'to_camel', 'to_pascal', 'to_kebab', 'to_snake', 'camel2words',
-           'camel2snake', 'snake2camel', 'humanize', 'class2attr', 'getcallable', 'getattrs', 'hasattrs', 'setattrs',
-           'try_attrs', 'DepProp', 'GetAttrBase', 'GetAttr', 'delegate_attr', 'ShowPrint', 'Int', 'Str', 'Float',
-           'partition', 'partition_dict', 'flatten', 'concat', 'strcat', 'detuplify', 'replicate', 'setify', 'merge',
-           'groupby', 'last_index', 'filter_dict', 'filter_keys', 'filter_values', 'cycle', 'zip_cycle', 'sorted_ex',
-           'not_', 'argwhere', 'filter_ex', 'range_of', 'renumerate', 'first', 'last', 'only', 'nested_attr',
+           'custom_dir', 'adict', 'AttrDict', 'AttrDictDefault', 'NS', 'eval_type', 'type_hints', 'annotations',
+           'anno_ret', 'signature_ex', 'union2tuple', 'argnames', 'with_cast', 'store_attr', 'init_args', 'attrdict',
+           'properties', 'id_words', 'to_camel', 'to_pascal', 'to_kebab', 'to_snake', 'camel2words', 'camel2snake',
+           'snake2camel', 'humanize', 'class2attr', 'getcallable', 'getattrs', 'hasattrs', 'setattrs', 'try_attrs',
+           'DepProp', 'GetAttrBase', 'GetAttr', 'delegate_attr', 'ShowPrint', 'Int', 'Str', 'Float', 'partition',
+           'partition_dict', 'flatten', 'concat', 'strcat', 'detuplify', 'replicate', 'setify', 'merge', 'groupby',
+           'last_index', 'filter_dict', 'filter_keys', 'filter_values', 'cycle', 'zip_cycle', 'sorted_ex', 'not_',
+           'argwhere', 'filter_ex', 'range_of', 'renumerate', 'first', 'last', 'only', 'nested_attr',
            'nested_setdefault', 'nested_callable', 'nested_idx', 'set_nested_idx', 'val2idx', 'uniqueify',
-           'loop_first_last', 'loop_first', 'loop_last', 'first_match', 'last_match', 'joins', 'fastuple', 'bind',
-           'mapt', 'map_ex', 'compose', 'maps', 'partialler', 'instantiate', 'using_attr', 'negate', 'fail_clean',
-           'dstar', 'copy_func', 'patch_to', 'patch', 'extend_enum', 'compile_re', 'ImportEnum', 'StrEnum', 'str_enum',
-           'ValEnum', 'Stateful', 'NotStr', 'PrettyString', 'FullString', 'even_mults', 'num_cpus', 'add_props',
-           'str2bool', 'str2int', 'str2float', 'str2list', 'str2date', 'str2dt', 'to_bool', 'to_int', 'to_float',
-           'to_list', 'to_date', 'typed', 'exec_new', 'exec_import', 'kindsort', 'sig_with_params', 'fdelegates',
-           'xdumps', 'revive_dates', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'add', 'sub', 'mul', 'truediv', 'is_',
-           'is_not', 'mod']
+           'loop_first_last', 'loop_first', 'loop_last', 'first_match', 'last_match', 'joins', 'merge_ranges',
+           'context_ranges', 'fastuple', 'bind', 'mapt', 'map_ex', 'compose', 'maps', 'partialler', 'instantiate',
+           'using_attr', 'negate', 'fail_clean', 'dstar', 'copy_func', 'patch_to', 'patch', 'extend_enum', 'compile_re',
+           'ImportEnum', 'StrEnum', 'str_enum', 'ValEnum', 'Stateful', 'NotStr', 'PrettyString', 'FullString',
+           'even_mults', 'num_cpus', 'add_props', 'str2bool', 'str2int', 'str2float', 'str2list', 'str2date', 'str2dt',
+           'to_bool', 'to_int', 'to_float', 'to_list', 'to_date', 'typed', 'exec_new', 'exec_import', 'kindsort',
+           'sig_with_params', 'fdelegates', 'xdumps', 'revive_dates', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'add', 'sub',
+           'mul', 'truediv', 'is_', 'is_not', 'mod']
 
 # %% #0e91ed82
 from .imports import *
@@ -70,8 +70,7 @@ from datetime import date,datetime,time
 from uuid import UUID
 from pathlib import PurePath
 from collections import abc
-try: from types import UnionType
-except ImportError: UnionType = None
+from types import UnionType
 
 # %% #c377c985
 __pyskill_sigs__ = False
@@ -161,30 +160,21 @@ def tonull(x):
 # %% #bc6f6ae3
 def get_class(nm, *fld_names, sup=None, doc=None, funcs=None, anno=None, **flds):
     "Dynamically create a class, optionally inheriting from `sup`, containing `fld_names`"
-    attrs = {}
-    if not anno: anno = {}
-    for f in fld_names:
-        attrs[f] = None
-        if f not in anno: anno[f] = typing.Any
-    for f in listify(funcs): attrs[f.__name__] = f
-    for k,v in flds.items(): attrs[k] = v
-    sup = ifnone(sup, ())
-    if not isinstance(sup, tuple): sup=(sup,)
+    attrs = dict.fromkeys(fld_names) | {f.__name__: f for f in listify(funcs)} | flds
+    anno = dict.fromkeys(fld_names, typing.Any) | (anno or {})
+    sup = sup if isinstance(sup, tuple) else () if sup is None else (sup,)
+    fields = [*fld_names, *flds]
 
     def _init(self, *args, **kwargs):
-        for i,v in enumerate(args): setattr(self, list(attrs.keys())[i], v)
-        for k,v in kwargs.items(): setattr(self,k,v)
+        for i,v in enumerate(args): setattr(self, list(attrs)[i], v)
+        for k,v in kwargs.items(): setattr(self, k, v)
 
-    attrs['_fields'] = [*fld_names,*flds.keys()]
-    def _eq(self,b): return all([getattr(self,k)==getattr(b,k) for k in self._fields])
-
-    if not sup: attrs['__repr__'] = basic_repr(attrs['_fields'])
-    attrs['__init__'] = _init
-    attrs['__eq__'] = _eq
+    def _eq(self, b): return all(getattr(self,k)==getattr(b,k) for k in self._fields)
+    attrs |= dict(_fields=fields, __init__=_init, __eq__=_eq)
+    if not sup: attrs['__repr__'] = basic_repr(fields)
     if anno: attrs['__annotations__'] = anno
-    res = type(nm, sup, attrs)
-    if doc is not None: res.__doc__ = doc
-    return res
+    if doc is not None: attrs['__doc__'] = doc
+    return type(nm, sup, attrs)
 
 # %% #95a24121
 def mk_class(nm, *fld_names, sup=None, doc=None, funcs=None, mod=None, anno=None, **flds):
@@ -344,53 +334,6 @@ class NS(SimpleNamespace):
     def __getitem__(self,x): return self.__dict__[x]
     def __setitem__(self,x,y): self.__dict__[x] = y
 
-# %% #cab904db
-def get_annotations_ex(obj, *, globals=None, locals=None):
-    "Backport of py3.10 `get_annotations` that returns globals/locals"
-    if isinstance(obj, type):
-        obj_dict = getattr(obj, '__dict__', None)
-        if obj_dict and hasattr(obj_dict, 'get'):
-            ann = obj_dict.get('__annotations__', None)
-            if isinstance(ann, types.GetSetDescriptorType): ann = None
-        else: ann = None
-
-        obj_globals = None
-        module_name = getattr(obj, '__module__', None)
-        if module_name:
-            module = sys.modules.get(module_name, None)
-            if module: obj_globals = getattr(module, '__dict__', None)
-        obj_locals = dict(vars(obj))
-        unwrap = obj
-    elif isinstance(obj, types.ModuleType):
-        ann = getattr(obj, '__annotations__', None)
-        obj_globals = getattr(obj, '__dict__')
-        obj_locals,unwrap = None,None
-    elif callable(obj):
-        ann = getattr(obj, '__annotations__', None)
-        obj_globals = getattr(obj, '__globals__', None)
-        obj_locals,unwrap = None,obj
-    else: raise TypeError(f"{obj!r} is not a module, class, or callable.")
-
-    if ann is None: ann = {}
-    if not isinstance(ann, dict): raise ValueError(f"{obj!r}.__annotations__ is neither a dict nor None")
-    if not ann: ann = {}
-
-    if unwrap is not None:
-        while True:
-            if hasattr(unwrap, '__wrapped__'):
-                unwrap = unwrap.__wrapped__
-                continue
-            if isinstance(unwrap, functools.partial):
-                unwrap = unwrap.func
-                continue
-            break
-        if hasattr(unwrap, "__globals__"): obj_globals = unwrap.__globals__
-
-    if globals is None: globals = obj_globals
-    if locals is None: locals = obj_locals
-
-    return dict(ann), globals, locals
-
 # %% #ec451bc9
 def eval_type(t, glb, loc):
     "`eval` a type or collection of types, if needed, for annotations in py3.10+"
@@ -404,15 +347,10 @@ def eval_type(t, glb, loc):
 _allowed_types = (types.FunctionType, types.BuiltinFunctionType, types.MethodType, types.ModuleType, types.WrapperDescriptorType,
     types.MethodWrapperType, types.MethodDescriptorType)
 
-def _eval_type(t, glb, loc):
-    res = eval_type(t, glb, loc)
-    return NoneType if res is None else res
-
 def type_hints(f):
     "Like `typing.get_type_hints` but returns `{}` if not allowed type"
     if not isinstance(f, _allowed_types): return {}
-    ann,glb,loc = get_annotations_ex(f)
-    return {k:_eval_type(v,glb,loc) for k,v in ann.items()}
+    return {k: NoneType if v is None else v for k,v in inspect.get_annotations(f, eval_str=True).items()}
 
 # %% #2beef827
 def annotations(o):
@@ -495,12 +433,9 @@ def store_attr(names=None, self=None, but='', cast=False, **attrs):
     if self: args = ('self', *args)
     else: self = fr.f_locals[args[0]]
     anno = annotations(self) if cast else {}
-    if names and isinstance(names,str): names = re.split(', *', names)
-    ns = names if names is not None else getattr(self, '__slots__', args[1:])
-    added = {n:fr.f_locals[n] for n in ns}
-    attrs = {**attrs, **added}
-    if isinstance(but,str): but = re.split(', *', but)
-    attrs = {k:v for k,v in attrs.items() if k not in but}
+    ns = re.split(', *', names) if names and isinstance(names, str) else getattr(self, '__slots__', args[1:]) if names is None else names
+    but = re.split(', *', but) if isinstance(but, str) else but
+    attrs = {k:v for k,v in (attrs | {n:fr.f_locals[n] for n in ns}).items() if k not in but}
     return _store_attr(self, anno, **attrs)
 
 # %% #50b2c270
@@ -541,7 +476,8 @@ def to_kebab(s:str, splits:str='-_ :c')->str:
     "kebab-case form of `s`"
     return '-'.join(w.lower() for w in id_words(s, splits))
 
-def to_snake(s:str, splits:str='-_ :c')->str:  # chkstyle: ignore
+# chkstyle: ignore
+def to_snake(s:str, splits:str='-_ :c')->str:
     "snake_case form of `s`"
     return '_'.join(w.lower() for w in id_words(s, splits))
 
@@ -609,13 +545,7 @@ class DepProp:
     def __init__(self, fchange, fnorm=None): self.fchange, self.fnorm = fchange, fnorm
     def __set_name__(self, owner, name): self.attr = f'_{name}'
 
-    def norm(self, fn):
-        self.fnorm = fn
-        return self
-
-    def __get__(self, o, objtype=None):
-        if o is None: return self
-        return getattr(o, self.attr, None)
+    def __get__(self, o, objtype=None): return self if o is None else getattr(o, self.attr, None)
 
     def __set__(self, o, v):
         if self.fnorm: v = self.fnorm(o, v)
@@ -628,15 +558,23 @@ class DepProp:
             delattr(o, self.attr)
             self.fchange(o)
 
+# %% #315a2288
+def _dep_norm(self, fn):
+    self.fnorm = fn
+    return self
+_dep_norm.__name__, _dep_norm.__qualname__ = 'norm', 'DepProp.norm'
+DepProp.norm = _dep_norm
+
 # %% #8c571e08
 class GetAttrBase:
     "Basic delegation of `__getattr__` and `__dir__`"
-    _attr=noop
+    _attr = ''
+    def _getattr(self, v): return v
     def __getattr__(self,k):
         if k[0]=='_' or k==self._attr: raise AttributeError(k)
         try: return self._getattr(getattr(self, self._attr)[k])
         except KeyError: raise AttributeError(k) from None
-    def __dir__(self): return custom_dir(self, getattr(self, self._attr))
+    def __dir__(self): return custom_dir(self, list(getattr(self, self._attr)))
 
 # %% #3f91c19b
 class GetAttr:
@@ -653,7 +591,6 @@ class GetAttr:
             if attr is not None: return getattr(attr,k)
         raise AttributeError(k)
     def __dir__(self): return custom_dir(self,self._dir())
-#     def __getstate__(self): return self.__dict__
     def __setstate__(self,data): self.__dict__.update(data)
 
 # %% #770a542e
@@ -854,7 +791,7 @@ def only(o):
     except StopIteration: raise ValueError('iterable has 0 items') from None
     try: next(it)
     except StopIteration: return res
-    raise ValueError(f'iterable has more than 1 item')
+    raise ValueError('iterable has more than 1 item')
 
 # %% #d985cc84
 def nested_attr(o, attr, default=None):
@@ -899,14 +836,14 @@ def _nested_idx(coll, *idxs):
 # %% #d86b20d2
 def nested_idx(coll, *idxs):
     "Index into nested collections, dicts, etc, with `idxs`"
-    if not coll or not idxs: return coll
+    if not idxs or coll is None: return coll
     coll,idx = _nested_idx(coll, *idxs)
-    if not coll or not idxs: return coll
+    if coll is None: return None
     return _access(coll, idx)
 
 # %% #221a27d5
 def set_nested_idx(coll, value, *idxs):
-    "Set value indexed like `nested_idx"
+    "Set value indexed like `nested_idx`"
     coll,idx = _nested_idx(coll, *idxs)
     coll[idx] = value
 
@@ -961,6 +898,65 @@ def joins(sep, its):
     "Sugar for `sep.join(map(str, its))`"
     return sep.join(map(str, its))
 
+# %% #70285651
+def merge_ranges(
+    ranges,          # Iterable of `(start, stop)` half-open intervals
+    lo:int=None,     # Optional lower clamp bound
+    hi:int=None,     # Optional upper clamp bound
+    gaps:bool=False, # Include omitted count since previous range as 3rd tuple item?
+)->list[tuple]:      # Sorted disjoint `(start, stop)` tuples (or `(start, stop, gap)` when `gaps=True`)
+    "Sort and merge overlapping or adjacent half-open `(start, stop)` ranges, optionally clamping to `[lo, hi]`"
+    res = []
+    for a,b in sorted(ranges):
+        if lo is not None: a = max(lo, a)
+        if hi is not None: b = min(hi, b)
+        if a >= b: continue
+        if res and a <= res[-1][1]: res[-1] = (res[-1][0], max(res[-1][1], b))
+        else: res.append((a, b))
+    if not gaps: return res
+    return [(a, b, a - res[i-1][1] if i else 0) for i,(a,b) in enumerate(res)]
+
+# %% #5d8da900
+def context_ranges(
+    n,               # Total length `int`, or a collection whose `len` is used
+    idxs,            # Iterable of 0-based match indices, or predicate `callable` when `n` is a collection
+    before:int=0,    # Items to include before each match
+    after:int=None,  # Items to include after each match (defaults to `before`)
+    gaps:bool=False, # Include omitted count since previous range as 3rd tuple item?
+)->list[tuple]:      # Sorted disjoint `(start, stop)` tuples (or `(start, stop, gap)` when `gaps=True`)
+    "Merged `(start, stop)` index ranges covering `idxs` with `before`/`after` context, clamped to `[0, n]`"
+    if after is None: after = before
+    if callable(idxs):
+        items = n if isinstance(n, Sequence) else list(n)
+        n, idxs = len(items), [i for i,o in enumerate(items) if idxs(o)]
+    elif not isinstance(n, int): n = len(n)
+    return merge_ranges(((i-before, i+after+1) for i in idxs if 0 <= i < n), 0, n, gaps=gaps)
+
+# %% #ceee41f4
+class fastuple(tuple):
+    "A `tuple` with elementwise ops and more friendly __init__ behavior"
+    def __new__(cls, x=None, *rest):
+        if x is None: x = ()
+        if not isinstance(x,tuple):
+            if len(rest): x = (x,)
+            else:
+                try: x = tuple(iter(x))
+                except TypeError: x = (x,)
+        return super().__new__(cls, x+rest if rest else x)
+
+    def _op(self,op,*args):
+        if not isinstance(self,fastuple): self = fastuple(self)
+        return type(self)(map(op,self,*map(cycle, args)))
+
+    def mul(self,*args):
+        "`*` is already defined in `tuple` for replicating, so use `mul` instead"
+        return fastuple._op(self, operator.mul,*args)
+
+    def add(self,*args):
+        "`+` is already defined in `tuple` for concat, so use `add` instead"
+        return fastuple._op(self, operator.add,*args)
+
+
 # %% #39e52ca1
 num_methods = """
     __add__ __sub__ __mul__ __matmul__ __truediv__ __floordiv__ __mod__ __divmod__ __pow__
@@ -975,30 +971,7 @@ inum_methods = """
     __ifloordiv__ __imod__ __ipow__ __ilshift__ __irshift__ __iand__ __ixor__ __ior__
 """.split()
 
-# %% #ceee41f4
-class fastuple(tuple):
-    "A `tuple` with elementwise ops and more friendly __init__ behavior"
-    def __new__(cls, x=None, *rest):
-        if x is None: x = ()
-        if not isinstance(x,tuple):
-            if len(rest): x = (x,)
-            else:
-                try: x = tuple(iter(x))
-                except TypeError: x = (x,)
-        return super().__new__(cls, x+rest if rest else x)
-    
-    def _op(self,op,*args):
-        if not isinstance(self,fastuple): self = fastuple(self)
-        return type(self)(map(op,self,*map(cycle, args)))
-
-    def mul(self,*args):
-        "`*` is already defined in `tuple` for replicating, so use `mul` instead"
-        return fastuple._op(self, operator.mul,*args)
-
-    def add(self,*args):
-        "`+` is already defined in `tuple` for concat, so use `add` instead"
-        return fastuple._op(self, operator.add,*args)
-
+# %% #85c96f4e
 def _get_op(op):
     if isinstance(op,str): op = getattr(operator,op)
     def _f(self,*args): return self._op(op,*args)
@@ -1077,9 +1050,9 @@ def partialler(f, *args, order=None, **kwargs):
     return fnew
 
 # %% #5799573d
-def instantiate(t):
-    "Instantiate `t` if it's a type, otherwise do nothing"
-    return t() if isinstance(t, type) else t
+def instantiate(t, *args, **kwargs):
+    "Instantiate `t` with `args`/`kwargs` if it's a type, otherwise return `t`"
+    return t(*args, **kwargs) if isinstance(t, type) else t
 
 # %% #446ddc5f
 def _using_attr(f, attr, x): return f(getattr(x,attr))
@@ -1117,41 +1090,41 @@ def dstar(f):
     def _f(kwargs, **kw): return f(**(kwargs|kw))
     return _f
 
+# %% #a00beea6
+def _fmt_self_steps(steps):
+    "Format a `_Self` step tuple into a readable `~Self...` expression"
+    res = '~Self'
+    for nm,a,k in steps:
+        if nm=='__getitem__': res += f'[{", ".join(map(repr,a))}]'
+        elif a is None: res += f'.{nm}'
+        else:
+            args = ', '.join([*map(repr,a), *(f'{p}={v!r}' for p,v in k.items())])
+            res += f'({args})' if nm=='__call__' else f'.{nm}({args})'
+    return res
+
+# %% #73a0db7c
+def _run_self_steps(steps, x):
+    "Apply a `_Self` step tuple to `x`"
+    for nm,a,k in steps:
+        x = getattr(x,nm)
+        if a is not None: x = x(*a,**k)
+    return x
+
 # %% #e81f5009
 class _Self:
     "A chain of attribute accesses, calls, and indexing, ready to run on an object; created via `Self`"
     def __init__(self, steps=()): self.__dict__['steps'] = steps
     def _pending(self): return bool(self.steps) and self.steps[-1][1] is None
 
-    def __repr__(self):
-        res = '~Self'
-        for nm,a,k in self.steps:
-            if nm=='__getitem__': res += f'[{", ".join(map(repr,a))}]'
-            elif a is None: res += f'.{nm}'
-            else:
-                args = ', '.join([*map(repr,a), *(f'{p}={v!r}' for p,v in k.items())])
-                res += f'({args})' if nm=='__call__' else f'.{nm}({args})'
-        return res
-
-    def __getattr__(self,k):
-        if k.startswith('__') and k.endswith('__'): raise AttributeError(k)
-        return _Self((*self.steps, (k,None,None)))
-
+    def __repr__(self): return _fmt_self_steps(self.steps)
     def __getitem__(self,i): return _Self((*self.steps, ('__getitem__',(i,),{})))
+    def __invert__(self): return lambda x, s=self.steps: _run_self_steps(s, x)
+    def __getattr__(self,k): return stop(AttributeError(k)) if k.startswith('__') and k.endswith('__') else _Self((*self.steps, (k,None,None)))
 
     def __call__(self, *args, **kwargs):
         if self._pending(): return _Self((*self.steps[:-1], (self.steps[-1][0],args,kwargs)))
         if not args: raise TypeError('`Self` pipelines must be applied to an object; write `~Self...` to get a plain function')
         return (~self)(args[0])
-
-    def __invert__(self):
-        steps = self.steps
-        def _f(x):
-            for nm,a,k in steps:
-                x = getattr(x,nm)
-                if a is not None: x = x(*a,**k)
-            return x
-        return _f
 
     def __bool__(self):
         if self._pending(): raise TypeError(f'unfinished `Self` pipeline {self!r}; write it with a leading `~` to get a plain function')
@@ -1201,15 +1174,11 @@ def patch_to(cls, as_prop=False, cls_method=False, set_prop=False, static_method
         for c_ in classes:
             nf = copy_func(f)
             for o in functools.WRAPPER_ASSIGNMENTS: setattr(nf, o, getattr(f,o))
-            nf.__name__ = _nm
-            nf.__qualname__ = f"{c_.__name__}.{_nm}"
-            if hasattr(nf.__code__, 'co_qualname'): nf.__code__ = nf.__code__.replace(co_qualname=nf.__qualname__)
+            nf.__name__,nf.__qualname__ = _nm,f"{c_.__name__}.{_nm}"
+            nf.__code__ = nf.__code__.replace(co_qualname=nf.__qualname__)
             if hasattr(c_, _nm) and not hasattr(c_, onm): setattr(c_, onm, getattr(c_, _nm))
-            if cls_method:    attr = _clsmethod(nf)
-            elif static_method:  attr = staticmethod(nf)
-            elif set_prop:    attr = getattr(c_, _nm).setter(nf)
-            elif as_prop:     attr = property(nf)
-            else:             attr = nf
+            attr = (_clsmethod(nf) if cls_method else staticmethod(nf) if static_method else
+                getattr(c_, _nm).setter(nf) if set_prop else property(nf) if as_prop else nf)
             setattr(c_, _nm, attr)
         return glb.get(_nm, builtins.__dict__.get(_nm, None))
     return _inner
@@ -1218,14 +1187,14 @@ def patch_to(cls, as_prop=False, cls_method=False, set_prop=False, static_method
 def patch(f=None, *, as_prop=False, cls_method=False, static_method=False, set_prop=False, nm=None):
     "Decorator: add `f` to the first parameter's class (based on f's type annotations)"
     if f is None: return partial(patch, as_prop=as_prop, cls_method=cls_method, static_method=static_method, set_prop=set_prop, nm=nm)
-    ann,glb,loc = get_annotations_ex(f)
+    ann = inspect.get_annotations(f)
     if cls_method:
-        if 'cls' not in ann: raise TypeError(f"@patch with cls_method=True requires 'cls' to have a type annotation")
+        if 'cls' not in ann: raise TypeError("@patch with cls_method=True requires 'cls' to have a type annotation")
         cls = ann.pop('cls')
     else:
         if not ann: raise TypeError(f"@patch requires the first parameter of `{f.__name__}` to have a type annotation")
         cls = next(iter(ann.values()))
-    cls = union2tuple(eval_type(cls, glb, loc))
+    cls = union2tuple(eval_type(cls, getattr(inspect.unwrap(f), '__globals__', None), None))
     glbs = sys._getframe(1).f_globals
     return patch_to(cls, as_prop=as_prop, cls_method=cls_method, static_method=static_method, set_prop=set_prop, nm=nm, glb=glbs)(f)
 
@@ -1395,13 +1364,29 @@ def str2dt(s:str)->datetime:
 # %% #deccef73
 def to_bool(arg): return str2bool(arg) if isinstance(arg, str) else bool(arg)
 def to_int(arg): return str2int(arg) if isinstance(arg, str) else int(arg)
-def to_float(arg): return str2float(arg) if isinstance(arg, str) else float(arg) 
-def to_list(arg): return str2list(arg) if isinstance(arg,str) else listify(arg)  # chkstyle: ignore
+def to_float(arg): return str2float(arg) if isinstance(arg, str) else float(arg)
+# chkstyle: ignore
+def to_list(arg): return str2list(arg) if isinstance(arg,str) else listify(arg)
 def to_date(arg):
     if isinstance(arg, str): return str2date(arg)
+    if isinstance(arg, datetime): return arg.date()
+    if isinstance(arg, date): return arg
     raise _typeerr('arg', arg, 'date')
 
 type_map = {int: to_int, float: to_float, str: str, bool: to_bool, date: to_date}
+
+# %% #5dfffe2f
+def _cast_val(name, val, anno, cast):
+    "Validate `val` against `anno`, casting via `type_map` when `cast=True`"
+    expected = tuplify(union2tuple(anno))
+    if isinstance(val, expected): return val
+    if not cast: raise _typeerr(name, val, expected)
+    non_none = [t for t in expected if t is not NoneType]
+    assert len(non_none) <= 1, "Cannot cast with union types."
+    if not non_none: raise _typeerr(name, val, expected)
+    t = non_none[0]
+    try: return type_map.get(t, t)(val)
+    except (ValueError, TypeError) as e: raise _typeerr(name, val, t) from e
 
 # %% #b6e95d68
 def typed(_func=None, *, cast=False):
@@ -1411,32 +1396,16 @@ def typed(_func=None, *, cast=False):
         anno = annotations(f)
         ret = anno.pop('return', None)
         def _f(*args, **kwargs):
-            kw = {**kwargs}
-            if len(anno) > 0:
+            if anno:
+                kw = {**kwargs}
                 for i,arg in enumerate(args): kw[names[i]] = arg
                 for k,v in kw.items():
-                    if k in anno:
-                        expected_types = tuplify(union2tuple(anno[k]))
-                        if isinstance(v, expected_types): continue
-                        elif cast:
-                            expected_types = listify(filter(lambda x: x is not NoneType, expected_types))
-                            assert not len(expected_types) > 1, "Cannot cast with union types."
-                            # Grab the first type that is not None
-                            expected_type = expected_types[0]
-                            try: kw[k] = type_map.get(expected_type, expected_type)(v)
-                            except (ValueError, TypeError) as e: raise _typeerr(k, v, expected_type) from e
-                        else: raise _typeerr(k, v, expected_types)
-            res = f(**kw)
-            if ret is not None:
-                if isinstance(res, ret): return res
-                elif cast:
-                    try: res = type_map.get(ret, ret)(res)
-                    except (ValueError, TypeError) as e: raise _typeerr("return", res, ret) from e
-                else: raise _typeerr("return", res, ret)
-            return res
+                    if k in anno: kw[k] = _cast_val(k, v, anno[k], cast)
+                res = f(**kw)
+            else: res = f(*args, **kwargs)
+            return _cast_val('return', res, ret, cast) if ret is not None else res
         return functools.update_wrapper(_f, f)
-    if _func is None: return decorator # Decorator was called with arguments
-    else: return decorator(_func) # Decorator was called without arguments
+    return decorator if _func is None else decorator(_func)
 
 # %% #da5f81a2
 def exec_new(code):
@@ -1449,7 +1418,6 @@ def exec_new(code):
 # %% #e761e30a
 def exec_import(mod, sym):
     "Import `sym` from `mod` in a new environment"
-#     pref = '' if __name__=='__main__' or mod[0]=='.' else '.'
     return exec_new(f'from {mod} import {sym}')
 
 # %% #bf300cb0
@@ -1466,7 +1434,6 @@ def sig_with_params(sig, remove=None, **updates):
 
 # %% #b5758ba3
 def fdelegates(to):
-    from inspect import signature,Parameter
     def _f(f):
         sig = signature(f)
         sigd = dict(sig.parameters)

@@ -89,11 +89,10 @@ class ThreadPoolExecutor(concurrent.futures.ThreadPoolExecutor):
         if max_workers is None: max_workers=defaults.cpus
         store_attr()
         self.not_parallel = max_workers==0
-        if self.not_parallel: max_workers=1
-        super().__init__(max_workers, **kwargs)
+        super().__init__(1 if self.not_parallel else max_workers, **kwargs)
 
     def map(self, f, items, *args, timeout=None, chunksize=1, return_exceptions=False, **kwargs):
-        self.lock = Lock() if self.not_parallel==False and self.pause else None
+        self.lock = Lock() if not self.not_parallel and self.pause else None
         g = partial(f, *args, **kwargs)
         if self.not_parallel: return map(g, items)
         _g = partial(_call, self.lock, self.pause, self.max_workers, g, return_exceptions=return_exceptions)
@@ -108,17 +107,13 @@ class ProcessPoolExecutor(concurrent.futures.ProcessPoolExecutor):
         if max_workers is None: max_workers=defaults.cpus
         store_attr()
         self.not_parallel = max_workers==0
-        if self.not_parallel: max_workers=1
-        super().__init__(max_workers, **kwargs)
+        super().__init__(1 if self.not_parallel else max_workers, **kwargs)
 
     def map(self, f, items, *args, timeout=None, chunksize=1, return_exceptions=False, **kwargs):
-        if not parallelable('max_workers', self.max_workers, f): self.max_workers = 0
-        self.not_parallel = self.max_workers==0
-        if self.not_parallel: self.max_workers=1
-
-        self.lock = Manager().Lock() if self.not_parallel==False and self.pause else None
+        not_parallel = self.not_parallel or not parallelable('max_workers', self.max_workers, f)
+        self.lock = Manager().Lock() if not not_parallel and self.pause else None
         g = partial(f, *args, **kwargs)
-        if self.not_parallel: return map(g, items)
+        if not_parallel: return map(g, items)
         _g = partial(_call, self.lock, self.pause, self.max_workers, g, return_exceptions=return_exceptions)
         try: return super().map(_g, items, timeout=timeout, chunksize=chunksize)
         except Exception as e: self.on_exc(e)
@@ -127,15 +122,13 @@ class ProcessPoolExecutor(concurrent.futures.ProcessPoolExecutor):
 def parallel(f, items, *args, n_workers=defaults.cpus, total=None, progress=None, pause=0,
     method=None, threadpool=False, timeout=None, chunksize=1, return_exceptions=False, max_tasks_per_child=None, **kwargs):
     "Applies `func` in parallel to `items`, using `n_workers`"
-    kwpool = {}
-    if threadpool: pool = ThreadPoolExecutor
-    else:
+    kwpool,pool = {},ThreadPoolExecutor if threadpool else ProcessPoolExecutor
+    if not threadpool:
         if max_tasks_per_child:
             kwpool['max_tasks_per_child'] = max_tasks_per_child
-            if not method: method = 'spawn' if sys.platform == 'win32' else 'forkserver'
-        if not method and sys.platform != 'win32': method='fork'
+            method = method or ('spawn' if sys.platform == 'win32' else 'forkserver')
+        elif not method and sys.platform != 'win32': method = 'fork'
         if method: kwpool['mp_context'] = get_context(method)
-        pool = ProcessPoolExecutor
     with pool(n_workers, pause=pause, **kwpool) as ex:
         r = ex.map(f,items, *args, timeout=timeout, chunksize=chunksize, return_exceptions=return_exceptions, **kwargs)
         if progress:
@@ -163,6 +156,8 @@ def _is_async_fn(f):
     while isinstance(f, partial): f = f.func
     return inspect.iscoroutinefunction(f) or (not isinstance(f, type) and inspect.iscoroutinefunction(getattr(f, '__call__', None)))
 
+# %% #812ee819
+# chkstyle: ignore
 async def parallel_async_gen(f, items, *args, n_workers=16, pause=0,
     timeout=None, return_exceptions=False, cancel_on_exit=True, **kwargs):
     "Yield `(index,result)` pairs as `f` applied to each of `items` completes, in completion order"

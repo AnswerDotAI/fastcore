@@ -44,8 +44,8 @@ def xdg_config_home():
 
 # %% #d4d26c69
 def xdg_data_dirs():
-    "Paths corresponding to XDG_DATA_DIRS`"
-    return _paths_from_env( "XDG_DATA_DIRS", [Path(o) for o in "/usr/local/share/:/usr/share/".split(":")])
+    "Paths corresponding to `XDG_DATA_DIRS`"
+    return _paths_from_env("XDG_DATA_DIRS", [Path(o) for o in "/usr/local/share/:/usr/share/".split(":")])
 
 # %% #6d9c9c0b
 def xdg_data_home():

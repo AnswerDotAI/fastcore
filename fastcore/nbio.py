@@ -14,12 +14,13 @@ Docs: https://fastcore.fast.ai/nbio.md"""
 __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace', 'cell_replace_lines', 'cell_del_lines',
            'cell_ast_replace', 'CellEdit', 'IMG_MIMES', 'MAXLEN', 'jupyter_json_default', 'nb_lang', 'NbCell',
            'dict2nb', 'read_nb', 'mk_cell', 'new_nb', 'cell_frontmatter', 'md_frontmatter', 'nb_frontmatter',
-           'first_code_ln', 'dir_tag', 'nb2dict', 'nb2str', 'write_nb', 'find_id', 'cell_edit', 'view_cell',
-           'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell', 'repair_nb', 'preferred_out', 'join_out',
-           'mk_stream', 'mk_result', 'mk_display', 'mk_error', 'concat_streams', 'preferred_msg_out', 'render_output',
-           'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'Notebook', 'prev_line', 'CellRow',
-           'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge', 'update_cell',
-           'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out', 'msgs2outs']
+           'first_code_ln', 'dir_tag', 'nb2dict', 'nb2str', 'record_nb_edit', 'write_nb', 'find_id', 'view_cell',
+           'cell_edit', 'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell', 'repair_nb', 'preferred_out',
+           'join_out', 'mk_stream', 'mk_error', 'mk_result', 'mk_display', 'concat_streams', 'preferred_msg_out',
+           'render_output', 'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'Notebook',
+           'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge',
+           'update_cell', 'is_export_call', 'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out',
+           'msgs2outs']
 
 # %% #954ca1aa
 from .basics import *
@@ -27,17 +28,15 @@ from .xtras import frontmatter,rtoken_hex,clean_cli_output,take_lines,str_diff,t
 from .imports import *
 from .ansi import ansi2html
 from .meta import delegates,splice_sig
-from .tools import insert_line,str_replace,strs_replace,replace_lines,del_lines,ast_replace,lnhash
+from .tools import insert_line,str_replace,strs_replace,replace_lines,del_lines,ast_replace,record_edit,view_lines
 
-import ast,copy,functools,inspect,numbers,traceback
+import ast,copy,numbers
 from binascii import b2a_base64
 from collections import defaultdict,namedtuple
 from collections.abc import Iterable
 from datetime import date,datetime,timezone
-from pprint import pformat,pprint
 from json import loads,dumps
 from difflib import SequenceMatcher
-
 
 # %% #6a881fc0
 def jupyter_json_default(obj):
@@ -53,8 +52,7 @@ def jupyter_json_default(obj):
     raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 # %% #9d2e7add
-def _read_json(self, encoding=None, errors=None):
-    return loads(Path(self).read_text(encoding=encoding, errors=errors))
+def _read_json(self, encoding=None, errors=None): return loads(Path(self).read_text(encoding=encoding, errors=errors))
 
 # %% #f1abbd30
 _non_text_split_mimes = {'application/javascript', 'image/svg+xml'}
@@ -76,7 +74,7 @@ def _rejoin_cell(c):
 
 # %% #e13f61b8
 # from https://github.com/quarto-dev/quarto-cli/blob/main/src/resources/jupyter/notebook.py
-langs = defaultdict(
+langs = defaultdict(  # chkstyle: ignore-node
     lambda: '#',  r = "#", python = "#", julia = "#", scala = "//", matlab = "%", csharp = "//", fsharp = "//",
     c = ["/*","*/"], css = ["/*","*/"], sas = ["*",";"], powershell = "#", bash = "#", sql = "--", mysql = "--", psql = "--",
     lua = "--", cpp = "//", cc = "//", stan = "#", octave = "#", fortran = "!", fortran95 = "!", awk = "#", gawk = "#", stata = "*",
@@ -95,31 +93,22 @@ class NbCell(AttrDict):
         if 'source' in self: self.set_source(self.source)
         _rejoin_cell(self)
 
-    def __setattr__(self, k, v):
-        prop = getattr(type(self), k, None)
-        if isinstance(prop, property) and prop.fset: prop.fset(self, v)
-        else: super().__setattr__(k, v)
-
-    def __setitem__(self, k, v):
-        super().__setitem__(k, v)
-        if k in ('source','metadata'):
-            for c in ('_parsed_','_directives_','_meta_names_'):
-                if c in self: del(self[c])
-
     def set_source(self, source): self.source = ''.join(source)
-
-    def parsed_(self):
-        if self.cell_type!='code' or self.source.strip()[:1] in ['%', '!']: return
-        if '_parsed_' not in self:
-            fn = f"{self['path_']}:{self.id}" if 'path_' in self else f"<cell:{self.id}>"
-            try: self['_parsed_'] = ast.parse(self.source, filename=fn).body
-            # you can assign the result of ! to a variable in a notebook cell
-            # which will result in a syntax error if parsed with the ast module.
-            except SyntaxError: return
-        return self['_parsed_']
-
     def __hash__(self): return hash(self.id) if 'id' in self else hash(self.source) + hash(self.cell_type)
     def __eq__(self,o): return self.id==o.id if 'id' in self and 'id' in o else self.source==o.source and self.cell_type==o.cell_type
+
+# %% #d6f474da
+@patch
+def __setattr__(self:NbCell, k, v):
+    prop = getattr(type(self), k, None)
+    if isinstance(prop, property) and prop.fset: prop.fset(self, v)
+    else: super(NbCell, self).__setattr__(k, v)
+
+@patch
+def __setitem__(self:NbCell, k, v):
+    super(NbCell, self).__setitem__(k, v)
+    if k in ('source','metadata'):
+        for c in ('_parsed_','_directives_','_meta_names_'): self.pop(c, None)
 
 # %% #6c742618
 def _dict2obj(d, list_func=list, dict_func=AttrDict):
@@ -129,10 +118,22 @@ def _dict2obj(d, list_func=list, dict_func=AttrDict):
     return dict_func(**{k:_dict2obj(v) for k,v in d.items()})
 
 def dict2nb(js=None, **kwargs):
-    "Convert dict `js` to an `AttrDict`, "
+    "Convert dict `js` to an `AttrDict`"
     nb = _dict2obj(js or kwargs)
     nb.cells = [NbCell(i, o, nb_lang(nb)) for i,o in enumerate(nb.cells)]
     return nb
+
+# %% #9a92ff5e
+@patch
+def parsed_(self:NbCell):
+    if self.cell_type!='code' or self.source.strip()[:1] in ['%', '!']: return
+    if '_parsed_' not in self:
+        fn = f"{self['path_']}:{self.id}" if 'path_' in self else f"<cell:{self.id}>"
+        try: self['_parsed_'] = ast.parse(self.source, filename=fn).body
+        # you can assign the result of ! to a variable in a notebook cell
+        # which will result in a syntax error if parsed with the ast module.
+        except SyntaxError: return
+    return self['_parsed_']
 
 # %% #0626f06e
 def read_nb(path):
@@ -169,13 +170,13 @@ def cell_frontmatter(s:str, strvals:bool=False):
     d,body = frontmatter(s.strip(), strvals=strvals)
     return d if not body.strip() else {}
 
+# %% #cd61342b
 def md_frontmatter(s:str, strvals:bool=False):
     "Frontmatter synthesized from leading H1-formatted markdown lines: `# title`, `> description`, and `- key: value`"
     import yaml
     res, kvs = {}, []
     for ln in s.splitlines():
-        st = ln.strip()
-        if not st: continue
+        if not (st := ln.strip()): continue
         if 'title' not in res and (m := re.match(r'^#\s+(\S.*?)$', st)): res['title'] = m.group(1)
         elif 'title' not in res: return {}
         elif 'description' not in res and (m := re.match(r'^>\s+(\S.*?)$', st)): res['description'] = m.group(1)
@@ -186,6 +187,7 @@ def md_frontmatter(s:str, strvals:bool=False):
         except yaml.YAMLError as e: warn(f'Failed to create YAML dict for:\n{kvs}\n\n{e}\n')
     return res
 
+# %% #d6020cba
 def nb_frontmatter(nb, strvals:bool=False):
     "Frontmatter from `nb`, merged lowest-to-highest from its `metadata.nbdev` mapping (values verbatim), first markdown cell (literal `---` block, or `# title` synthesis), and first raw cell anywhere"
     raw = first(c for c in nb.cells if c.cell_type=='raw')
@@ -194,7 +196,6 @@ def nb_frontmatter(nb, strvals:bool=False):
     if md: res.update(cell_frontmatter(md.source, strvals=strvals) or md_frontmatter(md.source, strvals=strvals))
     if raw: res.update(cell_frontmatter(raw.source, strvals=strvals))
     return res
-
 
 # %% #c2ed0d5e
 def _dir_pre(lang=None): return fr"\s*{langs[lang]}\s*\|"
@@ -223,13 +224,8 @@ def _meta_directives(meta):
         raise TypeError(f"`nbdev` metadata directive values must be str (e.g 'true'/'false'), got non-str for: {bad}")
     return {k:'' if v=='true' else v for k,v in d.items()}
 
-def _dir_attrs(meta):
-    "Metadata directives as XML attrs: bare directives become True, so they render as bare attributes"
-    return {k:v or True for k,v in _meta_directives(meta).items()}
-
-def _unparse_dir(v):
-    "Inverse of `_meta_directives` value parsing: value string back to a metadata value"
-    return 'true' if v=='' else v
+def _dir_attrs(meta): return {k:v or True for k,v in _meta_directives(meta).items()}
+def _unparse_dir(v): return 'true' if v=='' else v
 
 def _dir_line(k, v, lang='python', quarto=False):
     "A canonical directive comment line; with `quarto`, bare directives render as `: true`"
@@ -259,6 +255,7 @@ def _directives_get(self):
         self['_directives_'] = cmts | {k:v for k,v in meta.items() if k not in cmts}
     return dict(self['_directives_'])
 
+# %% #530674c3
 def _directives_set(self, d):
     if d == self.directives: return
     mnames = self['_meta_names_']
@@ -294,7 +291,7 @@ def remove_directives(self:NbCell, quarto=False):
 def _split_mime(data):
     "Copy of mimebundle `data` with multiline text split to lists of lines, like nbformat's `split_lines`"
     return {k: v.splitlines(True) if isinstance(v,str) and (k.startswith('text/') or k in _non_text_split_mimes) else v
-            for k,v in data.items()}
+        for k,v in data.items()}
 
 def _split_cell(c):
     "Copy of cell `c` with source, attachment, and output text split to lists of lines"
@@ -303,8 +300,8 @@ def _split_cell(c):
     if c.get('attachments'): c['attachments'] = {k:_split_mime(v) for k,v in c['attachments'].items()}
     if c.get('cell_type')=='code' and c.get('outputs'):
         c['outputs'] = [dict(o, data=_split_mime(o['data'])) if o.get('output_type') in ('execute_result','display_data') and 'data' in o
-                        else dict(o, text=o['text'].splitlines(True)) if o.get('output_type')=='stream' and isinstance(o.get('text'),str)
-                        else o for o in c['outputs']]
+            else dict(o, text=o['text'].splitlines(True)) if o.get('output_type')=='stream' and isinstance(o.get('text'),str)
+            else o for o in c['outputs']]
     return c
 
 def nb2dict(d, k=None):
@@ -314,7 +311,6 @@ def nb2dict(d, k=None):
     if not isinstance(d, dict): return d
     return dict(**{k:nb2dict(v,k) for k,v in d.items() if k[-1] != '_'})
 
-
 # %% #21ffe533
 def nb2str(nb):
     "Convert `nb` to a `str`"
@@ -323,6 +319,26 @@ def nb2str(nb):
     nb = nb2dict(nb)
     return dumps(nb, sort_keys=True, indent=1, ensure_ascii=False) + "\n"
 
+# %% #25decd36
+def _nb_sources(nb):
+    if isinstance(nb, str):
+        try: nb = loads(nb)
+        except Exception: return {}
+    if not isinstance(nb, dict): return {}
+    return {str(c.get('id') or i): ''.join(s) if isinstance(s := c.get('source', ''), list) else str(s)
+        for i, c in enumerate(nb.get('cells') or ()) if isinstance(c, dict)}
+
+def record_nb_edit(
+    path, # Notebook path (expands `~`)
+    old, # Previous notebook dict, JSON string, or None
+    new, # New notebook dict or JSON string
+):
+    "Record changed notebook cell sources to `EDIT_JOURNAL` (no-op if unset)"
+    if not os.environ.get('EDIT_JOURNAL'): return
+    old_s, new_s = _nb_sources(old), _nb_sources(new)
+    for cid in dict.fromkeys((*old_s, *new_s)):
+        if (o := old_s.get(cid, '')) != (n := new_s.get(cid, '')): record_edit(path, o, n, cell=cid)
+
 # %% #d979e25a
 def write_nb(nb, path):
     "Write `nb` to `path` (expands `~`)"
@@ -330,6 +346,7 @@ def write_nb(nb, path):
     path = Path(path).expanduser()
     old = Path(path).read_text(encoding='utf-8') if path.exists() else None
     if new!=old:
+        record_nb_edit(path, old, nb)
         with open(path, 'w', encoding='utf-8') as f: f.write(new)
 
 # %% #20cffe88
@@ -343,18 +360,36 @@ def find_id(
     if len(res)!=1: raise KeyError(f"{'ambiguous' if res else 'no'} {unit} id: {k!r}")
     return res[0]
 
+def _nb_cell(nb, cell_id): return find_id(nb.cells, cell_id, 'cell')
+
+# %% #421b2b9c
+def view_cell(
+    path:str, # Notebook file to read (expands `~`)
+    cell_id:str, # Id of the cell to view (exact, or unique prefix)
+    start_line:int=1, # Starting line to view
+    end_line:int=None, # End line (defaults to last line if None; may be past EOF, which clamps to the last line)
+    nums:bool=True, # Show line numbers?
+    lnhashs:bool=False, # Show exhash `lineno|hash|` addresses instead of line numbers?
+    incl_out:bool=False, # Append the cell's outputs in an `<out>` block?
+    trunc_out:bool=True # Truncate included outputs to ~512 chars?
+):
+    "View a cell's source, optionally limited to 1-based line range"
+    cell = _nb_cell(read_nb(path), cell_id)
+    res = view_lines(cell.source, start_line, end_line, nums, lnhashs)
+    if not res or res.startswith('error:'): return res
+    if incl_out and (o := render_text(cell.get('outputs') or [])):
+        res = PrettyString(f"{res}\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>")
+    return res
+
 # %% #3453e541
 _cell_edit_doc = """
+
 This is a *cell* editing function.
 
 Cell editing standard parameters are `path`: notebook file to modify (expands `~`), and `cell_id`: id of the cell to edit (exact, or unique prefix)
 
 returns: diff of changes, or "none: No changes.", or "error: ..."
 """
-
-def _nb_cell(nb, cell_id):
-    "Cell in `nb` with id `cell_id` (exact match, or unique prefix)"
-    return find_id(nb.cells, cell_id, 'cell')
 
 def cell_edit(f, name=None):
     "Wrap text editor `f` as a cell editing function: `path, cell_id` addressing, diff-or-error return"
@@ -383,30 +418,6 @@ cell_ast_replace = cell_edit(ast_replace, 'cell_ast_replace')
 # %% #283fa02e
 __pyskill_params__ = {'replace_params': ('start_line', 'end_line', 'n_matches', 're_filter', 'invert_filter', 'use_regex')}
 
-# %% #421b2b9c
-def view_cell(
-    path:str, # Notebook file to read (expands `~`)
-    cell_id:str, # Id of the cell to view (exact, or unique prefix)
-    start_line:int=1, # Starting line to view
-    end_line:int=None, # End line (defaults to last line if None; may be past EOF, which clamps to the last line)
-    nums:bool=True, # Show line numbers?
-    lnhashs:bool=False, # Show exhash `lineno|hash|` addresses instead of line numbers?
-    incl_out:bool=False, # Append the cell's outputs in an `<out>` block?
-    trunc_out:bool=True # Truncate included outputs to ~512 chars?
-):
-    "View a cell's source, optionally limited to 1-based line range"
-    cell = _nb_cell(read_nb(path), cell_id)
-    lines = cell.source.splitlines()
-    if not lines: return ''
-    if end_line is None or end_line > len(lines): end_line = len(lines)
-    if end_line < 0: end_line = len(lines)+end_line+1
-    if not (1 <= start_line <= len(lines)): return f'error: Invalid start_line {start_line}. Valid range: 1-{len(lines)}'
-    fmt = (lambda i,l: lnhash(i,l)+l) if lnhashs else (lambda i,l: f'{i}: {l}') if nums else (lambda i,l: l)
-    res = '\n'.join(fmt(i,l) for i,l in enumerate(lines[start_line-1:end_line], start_line))
-    if incl_out and (o := render_text(cell.get('outputs') or [])):
-        res += f"\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>"
-    return PrettyString(res)
-
 # %% #9520a858
 CellEdit = namedtuple('CellEdit', 'op old new idx', defaults=(None,None,None))
 
@@ -427,9 +438,7 @@ def diff_cells(
             if xb: yield CellEdit('insert', new=xb, idx=i1)
 
 # %% #86453c0f
-def _is_text(x):
-    "Is `x` a valid nbformat multiline string: str, or list of str?"
-    return isinstance(x,str) or (isinstance(x,list) and all(isinstance(o,str) for o in x))
+def _is_text(x): return isinstance(x,str) or (isinstance(x,list) and all(isinstance(o,str) for o in x))
 
 def _output_err(o):
     "Error message for structural problems in code cell output `o`, or None if fine"
@@ -439,8 +448,8 @@ def _output_err(o):
         if not isinstance(o.get('name'), str): return "stream requires a str name"
         if not _is_text(o.get('text')): return "stream requires text"
     elif ot in ('display_data','execute_result'):
-        if not isinstance(o.get('data'), dict): return f"{ot} requires a data dict"
-        if not isinstance(o.get('metadata'), dict): return f"{ot} requires a metadata dict"
+        for k in ('data', 'metadata'):
+            if not isinstance(o.get(k), dict): return f"{ot} requires a {k} dict"
         if ot=='execute_result' and ('execution_count' not in o or not (o['execution_count'] is None or isinstance(o['execution_count'], int))):
             return "execute_result requires an int or None execution_count"
     elif ot=='error':
@@ -448,6 +457,7 @@ def _output_err(o):
         if not (isinstance(o.get('traceback'), list) and _is_text(o.get('traceback'))): return "error requires a traceback list of str"
     else: return f"unknown output_type {ot!r}"
 
+# %% #13270537
 def validate_cell(cell, idx=None):
     "Raise `ValueError` for structural problems in notebook cell dict `cell`; returns it unchanged if fine"
     where = f"cell {cell.get('id', idx)}"
@@ -463,6 +473,7 @@ def validate_cell(cell, idx=None):
     elif k := first(k for k in ('outputs','execution_count') if k in cell): raise ValueError(f"{where}: {k} not allowed in a {ct} cell")
     return cell
 
+# %% #4feeeb97
 def validate_nb(nb):
     "Raise `ValueError` for structural problems in notebook `nb`; returns it unchanged if fine"
     if k := first(k for k in ('cells','metadata','nbformat') if k not in nb): raise ValueError(f"notebook requires {k!r}")
@@ -472,6 +483,23 @@ def validate_nb(nb):
     return nb
 
 # %% #d38902eb
+def _repair_outputs(cell, where):
+    res, outs = [], []
+    for j,o in enumerate(cell['outputs']):
+        if isinstance(o, dict):
+            ot = o.get('output_type')
+            if ot in ('display_data','execute_result') and not isinstance(o.get('metadata'), dict):
+                o['metadata'] = {}
+                res.append(f"{where} output {j}: set metadata")
+            if ot=='execute_result' and ('execution_count' not in o or not (o['execution_count'] is None or isinstance(o['execution_count'], int))):
+                o['execution_count'] = None
+                res.append(f"{where} output {j}: set execution_count")
+        if msg := _output_err(o): res.append(f"{where} output {j}: removed output ({msg})")
+        else: outs.append(o)
+    cell['outputs'] = outs
+    return res
+
+# %% #1e0fa8a3
 def repair_cell(cell, idx=None):
     "Fix deterministic structural problems in `cell`, returning a list of repairs made"
     res,where = [],f"cell {cell.get('id', idx)}"
@@ -489,19 +517,7 @@ def repair_cell(cell, idx=None):
         if 'execution_count' not in cell:
             cell['execution_count'] = None
             res.append(f"{where}: added execution_count")
-        outs = []
-        for j,o in enumerate(cell['outputs']):
-            if isinstance(o, dict):
-                ot = o.get('output_type')
-                if ot in ('display_data','execute_result') and not isinstance(o.get('metadata'), dict):
-                    o['metadata'] = {}
-                    res.append(f"{where} output {j}: set metadata")
-                if ot=='execute_result' and ('execution_count' not in o or not (o['execution_count'] is None or isinstance(o['execution_count'], int))):
-                    o['execution_count'] = None
-                    res.append(f"{where} output {j}: set execution_count")
-            if msg := _output_err(o): res.append(f"{where} output {j}: removed output ({msg})")
-            else: outs.append(o)
-        cell['outputs'] = outs
+        res += _repair_outputs(cell, where)
     else:
         for k in ('outputs','execution_count'):
             if k in cell:
@@ -509,6 +525,7 @@ def repair_cell(cell, idx=None):
                 res.append(f"{where}: removed {k}")
     return res
 
+# %% #45a6dd21
 def repair_nb(nb):
     "Fix deterministic structural problems in `nb`, returning a list of repairs made"
     res = []
@@ -527,7 +544,6 @@ def repair_nb(nb):
 
 # %% #530b9cd1
 from .xml import NB,to_xml,ft
-from .xtras import fenced
 from .ansi import strip_ansi
 
 # %% #9f22b923
@@ -551,10 +567,14 @@ def join_out(d):
 # %% #51fcbb01
 def mk_stream(name, text):
     "Helper to create an output stream dict"
-    return {'output_type': 'stream', 'name': name, 'text': text}
+    return dict(output_type='stream', name=name, text=text)
 
-def _mkout(typ, metadata=None, **data):
-    return dict(output_type=typ, data={k.replace('_','/'):v for k,v in data.items()}, metadata=metadata or {})
+def mk_error(traceback, ename='', evalue=''):
+    "Helper to create an error output dict"
+    return dict(output_type='error', ename=ename, evalue=evalue, traceback=listify(traceback))
+
+# %% #261e7a62
+def _mkout(typ, metadata=None, **data): return dict(output_type=typ, data={k.replace('_','/'):v for k,v in data.items()}, metadata=metadata or {})
 
 def mk_result(metadata=None, **data):
     "Helper to create an execute_result output dict"
@@ -563,10 +583,6 @@ def mk_result(metadata=None, **data):
 def mk_display(metadata=None, **data):
     "Helper to create a display_data output dict"
     return _mkout('display_data', metadata, **data)
-
-def mk_error(traceback, ename='', evalue=''):
-    "Helper to create an error output dict"
-    return dict(output_type='error', ename=ename, evalue=evalue, traceback=listify(traceback))
 
 # %% #493e36b0
 def concat_streams(outputs):
@@ -597,19 +613,13 @@ def preferred_msg_out(out, **kwargs):
 # %% #4daf81fd
 def render_output(out):
     "Convert a single output dict to an HTML string"
-    def _fmt(text):
-        res = ansi2html(str(text))
-        return f'<pre class="!border-0 !rounded-none !my-0 !p-0"><code class="nohighlight">{res}</code></pre>'
     ptyp,d = preferred_msg_out(out, html1st=True, include_imgs=True)
     d = join_out(d)
-    if   ptyp=='text/plain': return _fmt(d)
-    elif ptyp=='text/html': return d
-    elif ptyp=='application/javascript': return f'<script>{d}</script>'
-    elif ptyp=='text/markdown': return d
-    elif ptyp=='text/latex': return f'<div>{d}</div>'
-    elif ptyp=='image/jpeg': return f'<img src="data:image/jpeg;base64,{d}"/>'
-    elif ptyp=='image/png':  return f'<img src="data:image/png;base64,{d}"/>'
-    elif ptyp=='image/svg+xml': return d
+    if ptyp=='text/plain': return f'<pre class="!border-0 !rounded-none !my-0 !p-0"><code class="nohighlight">{ansi2html(str(d))}</code></pre>'
+    if ptyp in ('text/html','text/markdown','image/svg+xml'): return d
+    if ptyp=='application/javascript': return f'<script>{d}</script>'
+    if ptyp=='text/latex': return f'<div>{d}</div>'
+    if ptyp in ('image/jpeg','image/png'): return f'<img src="data:{ptyp};base64,{d}"/>'
     return ''
 
 # %% #e59b5289
@@ -631,15 +641,15 @@ def _cap_tb(tb, maxlen):
     tb = [strip_ansi(c) for c in tb]
     return ['\n'.join(l for l in (_tb_line(x, maxlen) for x in c.split('\n')) if l is not None) for c in tb[:-1]] + tb[-1:]
 
+# %% #3a0d1876
 def _render_text(out, html1st=False, tb_maxlen=None):
     typ = out['output_type']
     if typ=='error' and tb_maxlen: out = {**out, 'traceback': _cap_tb(out.get('traceback', []), tb_maxlen)}
     mime,d = preferred_msg_out(out, html1st=html1st, include_imgs=False)
     d = strip_ansi(join_out(d))
     if not d: return None
-    attrs = {}
+    attrs = dict(mime=mime) if typ in ('execute_result','display_data') and mime!='text/plain' else {}
     if typ == 'stream': typ = out.get('name')
-    elif typ in ('execute_result','display_data') and mime!='text/plain': attrs['mime'] = mime
     body = f'\n{d}' if d.endswith('\n') else f'\n{d}\n'
     return d, to_xml(ft(typ, body, **attrs), do_escape=False, indent=False)
 
@@ -647,7 +657,6 @@ def render_text(outputs, html1st=False, tb_maxlen=None):
     "Render notebook outputs to concise ANSI-stripped text, using XML-ish tags when multiple outputs are present; `tb_maxlen` caps over-long error-traceback lines"
     if (not isinstance(outputs, (list,tuple))) or (outputs and not isinstance(outputs[0],dict)): return ''
     items = [o for out in concat_streams(outputs) if (o := _render_text(out, html1st=html1st, tb_maxlen=tb_maxlen))]
-    if not items: return ''
     return items[0][0] if len(items)==1 else '\n'.join(o[1] for o in items)
 
 # %% #d32fc4bc
@@ -668,7 +677,7 @@ def cell2xml(cell, ids=True, incl_out=True):
     "Convert NbCell to concise XML format"
     outputs = getattr(cell, 'outputs', None) if incl_out else None
     return item2xml(cell.cell_type, cell.source, render_text(outputs) if outputs else '', id=cell.id if ids else None,
-                    meta=cell.get('metadata'))
+        meta=cell.get('metadata'))
 
 def cells2xml(cells, wrap=NB, ids=True, incl_out=True, **kw):
     "Convert notebook cells to XML format"
@@ -679,16 +688,14 @@ def cells2xml(cells, wrap=NB, ids=True, incl_out=True, **kw):
 class Notebook:
     "Read, query, and edit Jupyter notebooks"
     def __init__(self, nb, path=None):
-        if not path: path = Path("unnamed.ipynb")
+        path = path or Path("unnamed.ipynb")
         store_attr()
 
     @property
     def _id2cell(self): return {c.id: c for c in self.nb.cells}
 
     @classmethod
-    def open(cls, path):
-        path = Path(path).expanduser().resolve()
-        return cls(read_nb(path), path)
+    def open(cls, path): return cls(read_nb(p := Path(path).expanduser().resolve()), p)
 
     def save(self, path=None): write_nb(self.nb, path or self.path)
 
@@ -760,8 +767,7 @@ def view_cell(self:Notebook, id, nums=True, incl_out=False, trunc_out=True):
     lines = c.source.splitlines()
     if nums: lines = [f'{i+1:6d} │ {l}' for i,l in enumerate(lines)]
     res = '\n'.join(lines)
-    if incl_out and (o := render_text(c.get('outputs') or [])):
-        res += f"\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>"
+    if incl_out and (o := render_text(c.get('outputs') or [])): res += f"\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>"
     return res
 
 # %% #4bf3dc2e
@@ -813,9 +819,7 @@ class Found:
         self.maxlen = maxlen
     def kind(self, o): return 'match' if o.id in self.matched else 'context'
     def __getitem__(self, k):
-        if not isinstance(k, str): raise TypeError(
-            f"Find results include context rows, so a position may hold a neighbour of the match: "
-            f"index by {self._unit} id (exact or unique prefix), e.g. res[{next(iter(sorted(self.matched)), 'ab12')!r}]")
+        if not isinstance(k, str): raise TypeError(f"Find results include context rows, so a position may hold a neighbour of the match: index by {self._unit} id (exact or unique prefix), e.g. res[{next(iter(sorted(self.matched)), 'ab12')!r}]")
         return find_id(self, k, self._unit)
 
 # %% #32793977
@@ -833,16 +837,19 @@ def find_cells(self:Notebook,
     pat:str='', # Regex over cell source
     cell_type:str=None, # Optional limit by type ('code', 'markdown', or 'raw')
     ids='', # Optional limit by cell ids (comma-separated str, or list); exact or unique prefixes
-    context:int=None, # Cells of context around matches (default 1)
+    before:int=0, # Also include n cells before each match
+    after:int=0, # Also include n cells after each match
+    context:int=None, # Cells of context around matches (default 1; 0 when `before` or `after` is given)
     maxlen:int=MAXLEN, # Maximum source characters per displayed cell
 ):
-    "Find live cells matching all the given criteria, plus `context` neighbouring cells"
-    if context is None: context = 1
+    "Find live cells matching all the given criteria, plus `before`/`after`/`context` neighbouring cells"
+    if context is None: context = 0 if before or after else 1
+    if context: before = after = context
     if ids: ids = {_nb_cell(self.nb, i.strip() if isinstance(i,str) else i.id).id for i in (ids.split(',') if isinstance(ids,str) else ids)}
     cs = self.cells
     idxs = [i for i,c in enumerate(cs) if (not pat or re.search(pat, c.source)) and (not cell_type or c.cell_type==cell_type) and (not ids or c.id in ids)]
-    keep = sorted({j for i in idxs for j in range(max(0,i-context), min(len(cs),i+context+1))})
-    return FoundCells([cs[j] for j in keep], matched={cs[i].id for i in idxs}, maxlen=maxlen)
+    keep = [c for lo,hi in context_ranges(cs, idxs, before, after) for c in cs[lo:hi]]
+    return FoundCells(keep, matched={cs[i].id for i in idxs}, maxlen=maxlen)
 
 # %% #cb639e77
 def find_cells(
@@ -850,11 +857,13 @@ def find_cells(
     pat:str='', # Regex over cell source
     cell_type:str=None, # Optional limit by type ('code', 'markdown', or 'raw')
     ids='', # Optional limit by cell ids (comma-separated str, or list); exact or unique prefixes
-    context:int=None, # Cells of context around matches (default 1)
+    before:int=0, # Also include n cells before each match
+    after:int=0, # Also include n cells after each match
+    context:int=None, # Cells of context around matches (default 1; 0 when `before` or `after` is given)
     maxlen:int=MAXLEN, # Maximum source characters per displayed cell
 ):
     "Snapshot `FoundCells` for matching cells in the notebook at `path`"
-    fc = Notebook.open(path).find_cells(pat, cell_type, ids=ids, context=context)
+    fc = Notebook.open(path).find_cells(pat, cell_type, ids=ids, before=before, after=after, context=context)
     return FoundCells([CellRow(c, maxlen) for c in fc], matched=fc.matched)
 
 # %% #202a29f1
@@ -897,9 +906,16 @@ def update_cell(
     write_nb(nb, path)
     return PrettyString(str_diff(before, _snap()) or 'none: No changes.')
 
-# %% #4db01b15
-def _is_exported(cell): return cell.has_directive('export') or cell.has_directive('exports')
+# %% #95c52220
+def is_export_call(src:str) -> bool:
+    "Return `True` when code cell source `src` calls `nbdev_export` or `ship_export`."
+    names = ('nbdev_export', 'ship_export')
+    if not src or not any(f'{n}(' in src for n in names): return False
+    try: tree = ast.parse(src)
+    except SyntaxError: return True
+    return any(isinstance(n, ast.Call) and (getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)) in names for n in ast.walk(tree))
 
+# %% #4db01b15
 def fm_default_eval(fm, default_eval:bool=True):
     "Participation default for cells without their own `eval` directive: the notebook-level `eval` directive in frontmatter mapping `fm` if given, else `default_eval`"
     v = fm.get('eval')
@@ -910,12 +926,13 @@ def fm_default_eval(fm, default_eval:bool=True):
 def does_cell_eval(cell, default:bool, directives=None):
     "Does this cell run? Use its eval directive (from saved `directives` when supplied), else `default`; tagged skip-execution cells never run."
     if 'skip-execution' in getattr(cell, 'metadata', {}).get('tags', []): return False
-    if 'nbdev_export'+'(' in cell.source: return False
+    if is_export_call(cell.source): return False
     v = cell.directive('eval') if directives is None else directives.get('eval')
     if v in ('','true','True'): return True  # '' covers bare `#| eval` and `eval: true`, which parse identically
     if v in ('false','False'): return False
     return default
 
+# %% #2de412bb
 def select_cells(
     nb, # A notebook read with `read_nb`
     *msgids:str, # Cell ids, or unique prefixes, to match
@@ -927,8 +944,7 @@ def select_cells(
     ignore_eval:bool=False # Skip `eval` filtering entirely: every selected cell runs
 ):
     "Select code cells from `nb` by cell id or unique prefix, in the order given; cells named in `msgids` always run, others follow the `eval` cascade"
-    cells = [o for o in nb.cells if o.cell_type=='code']
-    anchors = set()
+    cells, anchors = [o for o in nb.cells if o.cell_type=='code'], set()
     def _one(msgid):
         idxs = [i for i,o in enumerate(cells) if str(o.id).startswith(msgid)]
         if not idxs: raise ValueError(f'No code cell id starting with {msgid!r}')
@@ -938,7 +954,7 @@ def select_cells(
         return cells[:idx+1] if above else cells[idx:] if below else [cells[idx]]
     if not all and not msgids: raise ValueError('`msgids` required unless `all=True`')
     sel = cells if all else [c for m in msgids for c in _one(m)]
-    if exported: sel = [o for o in sel if _is_exported(o)]
+    if exported: sel = [o for o in sel if o.has_directive('export') or o.has_directive('exports')]
     if not ignore_eval:
         dflt = fm_default_eval(nb_frontmatter(nb), default_eval)
         sel = [o for o in sel if o.id in anchors or does_cell_eval(o, dflt)]

@@ -29,12 +29,11 @@ from tokenize import tokenize,COMMENT
 from ast import parse,FunctionDef,AsyncFunctionDef,AnnAssign
 from io import BytesIO
 from textwrap import dedent
-from inspect import getsource,isfunction,ismethod,isclass,signature,Parameter
+from inspect import getsource,isfunction,ismethod,isclass,signature,Parameter,getdoc
 from dataclasses import is_dataclass
 from .utils import *
 from . import docscrape
 from .pyparse import parse_py
-from inspect import isclass,getdoc,signature
 
 # %% #53e21187
 def _callable_instance(sym): return callable(sym) and not (inspect.isroutine(sym) or isclass(sym))
@@ -68,6 +67,7 @@ def get_dataclass_source(s):
     try: return getsource(s)
     except (OSError, TypeError): return ""
 
+# %% #fbd42c61
 def _defines(src, f):
     "Whether `src` begins with function `f`'s decorators or `def`, and its first `def` has `f`'s name"
     nm = f.__code__.co_name
@@ -81,6 +81,7 @@ def _relocated_source(f):
     if len(matches)!=1: raise OSError(f"Could not locate source for {f.__qualname__}")
     return matches[0].source
 
+# %% #ae76f518
 def get_source(s):
     "Get source for a function, callable implementation, dataclass, or source string"
     if isinstance(s,str): return s
@@ -142,7 +143,7 @@ def _clean_comment(s):
 # %% #448097bb
 def _param_locs(s, returns=True, args_kwargs=False):
     "`dict` of parameter line numbers to names"
-    body = _parses(s).body
+    body = (s if isinstance(s, ast.Module) else _parses(s)).body
     if len(body)==1:
         defn = body[0]
         if isinstance(defn, (FunctionDef, AsyncFunctionDef)):
@@ -164,11 +165,11 @@ def _param_locs(s, returns=True, args_kwargs=False):
 empty = Parameter.empty
 
 # %% #6434e80e
-def _get_comment(line, arg, comments, parms):
+def _get_comment(line, arg, comments, parms, start=0):
     if line in comments: return comments[line].strip()
     line -= 1
     res = []
-    while line and line in comments and line not in parms:
+    while line > start and line in comments and line not in parms:
         res.append(comments[line])
         line -= 1
     return dedent('\n'.join(reversed(res))) if res else None
@@ -183,19 +184,23 @@ def _get_full(p, docs, eval_str=False):
 # %% #a79599a4
 def _docment_srcs(s):
     if isdataclass(s): return [c for c in s.__mro__ if isdataclass(c)]
-    res = []
-    while s is not None:
-        res.append(s)
-        s = getattr(s, '__delwrap__', None)
+    res, seen = [], set()
+    def _walk(f):
+        if f is None or id(f) in seen: return
+        seen.add(id(f)); res.append(f)
+        for w in getattr(f, '__delwraps__', ()) or (getattr(f, '__delwrap__', None),): _walk(w)
+    _walk(s)
     return res
 
 def _merge_comments(srcs, returns=True, args_kwargs=False):
     docs = {}
     for src in listify(srcs):
-        p = _param_locs(src, returns=returns, args_kwargs=args_kwargs) or {}
+        tree = _parses(src)
+        p = _param_locs(tree, returns=returns, args_kwargs=args_kwargs) or {}
+        start = tree.body[0].lineno if len(tree.body)==1 else 0
         c = {o.start[0]:_clean_comment(o.string) for o in _tokens(src) if o.type==COMMENT} if p else {}
         for k,v in p.items():
-            if docs.get(v) is None: docs[v] = _get_comment(k, v, c, p)
+            if docs.get(v) is None: docs[v] = _get_comment(k, v, c, p, start)
     return docs
 
 # %% #2e865627
@@ -209,8 +214,8 @@ def ann_parts(anno):
 # %% #1b4d817c
 def _merge_docs(dms, npdocs):
     for nm,dm in dms.items():
-        npdoc = npdocs['Returns'] if nm=='return' else npdocs['Parameters'].get(nm)
-        if npdoc and not dm.docment: dm.docment = '\n'.join(npdoc.desc)
+        if not dm.docment and (npdoc := npdocs['Returns'] if nm=='return' else npdocs['Parameters'].get(nm)):
+            dm.docment = '\n'.join(npdoc.desc)
     return dms
 
 # %% #9b62ab20
@@ -219,13 +224,12 @@ def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False):
     if isclass(s) and not is_dataclass(s) and s.__init__ is not object.__init__: s = s.__init__
     try: sig = signature_ex(s, eval_str=eval_str)
     except (ValueError, TypeError): return AttrDict()
-    nps = parse_docstring(s)
     docs = _merge_comments(_docment_srcs(s), returns=returns, args_kwargs=args_kwargs)
     res = {k:_get_full(v, docs, eval_str=eval_str) for k,v in sig.parameters.items()}
     if returns: res['return'] = AttrDict(docment=docs.get('return'), anno=sig.return_annotation, default=empty)
     for dm in res.values():
         if dm.docment is None: dm.docment = first(o for o in ann_parts(dm.anno)[1] if isinstance(o,str))
-    res = _merge_docs(res, nps)
+    _merge_docs(res, parse_docstring(s))
     return AttrDict(res if full else {k:v.docment for k,v in res.items()})
 
 # %% #40cdbeb2
@@ -239,24 +243,20 @@ def sig_source(obj):
 
 # %% #6f0d6ea4
 def _get_params(node):
-    params = [a.arg for a in node.args.args]
-    if node.args.vararg: params.append(f"*{node.args.vararg.arg}")
-    if node.args.kwarg: params.append(f"**{node.args.kwarg.arg}")
-    return ", ".join(params)
+    a = node.args
+    extra = [f"{p}{v.arg}" for p,v in (('*', a.vararg), ('**', a.kwarg)) if v]
+    return ", ".join([x.arg for x in a.args] + extra)
 
 # %% #ac56083a
 def extract_docstrings(code):
     "Create a dict from function/class/method names to tuples of docstrings and param lists"
     m = parse_py(code)
     res = {'_module': (m.doc, '')} if m.doc else {}
-    for sym in m.defs:
-        if not sym.is_public: continue
+    for sym in (s for s in m.defs if s.is_public):
         if isinstance(sym.node, ast.ClassDef):
             init = first(f for f in sym.methods if f.name == '__init__')
-            doc = sym.doc or (init.doc if init else '')
-            if doc: res[sym.name] = (doc, _get_params(init.node) if init else '')
-            for meth in sym.methods:
-                if meth.is_public and meth.doc: res[meth.qualname] = (meth.doc, _get_params(meth.node))
+            if doc := sym.doc or (init.doc if init else ''): res[sym.name] = (doc, _get_params(init.node) if init else '')
+            res.update({meth.qualname: (meth.doc, _get_params(meth.node)) for meth in sym.methods if meth.is_public and meth.doc})
         elif sym.doc: res[sym.name] = (sym.doc, _get_params(sym.node))
     return res
 
@@ -291,8 +291,7 @@ class DocmentTbl(_DocmentBase):
     def __init__(self, obj, verbose=True, returns=True):
         "Compute the docment table string"
         super().__init__(obj)
-        self.verbose = verbose
-        self.returns = False if isdataclass(obj) else returns
+        self.verbose,self.returns = verbose,False if isdataclass(obj) else returns
         self.params = L(k for k in self.dm if k!='return')
         for d in self.dm.values(): d['docment'] = ifnone(d['docment'], inspect._empty)
 
@@ -308,32 +307,33 @@ class DocmentTbl(_DocmentBase):
     @property
     def has_return(self): return self.returns and any(v != empty for v in self.dm.get('return', {}).values())
 
-    @property
-    def hdr_str(self):
-        hdr = ['  '] + [_bold(v) for v in self._columns.values()]
-        return _list2row(hdr) + '\n' + _list2row(['---'] * len(hdr))
-
-    @property
-    def params_str(self):
-        cols,rows = self._columns,[]
-        for nm in self.params:
-            row = [nm] + [self.dm[nm][c] for c in cols]
-            rows.append(_list2row(row))
-        return '\n'.join(rows)
-
-    @property
-    def return_str(self): return _list2row(['**Returns**']+[_bold(_maybe_nm(self.dm['return'][c])) for c in self._columns])
-
-    def _repr_markdown_(self):
-        if not self.has_docment: return ''
-        _tbl = [self.hdr_str, self.params_str]
-        if self.has_return: _tbl.append(self.return_str)
-        return '\n'.join(_tbl)
-
     def __eq__(self,other): return self.__str__() == str(other).strip()
-    __str__ = _repr_markdown_
     __repr__ = basic_repr()
 
+
+# %% #f5654c12
+@patch(as_prop=True)
+def hdr_str(self:DocmentTbl):
+    hdr = ['  '] + [_bold(v) for v in self._columns.values()]
+    return _list2row(hdr) + '\n' + _list2row(['---'] * len(hdr))
+
+@patch(as_prop=True)
+def params_str(self:DocmentTbl):
+    cols = self._columns
+    return '\n'.join(_list2row([nm] + [self.dm[nm][c] for c in cols]) for nm in self.params)
+
+@patch(as_prop=True)
+def return_str(self:DocmentTbl): return _list2row(['**Returns**'] + [_bold(_maybe_nm(self.dm['return'][c])) for c in self._columns])
+
+# %% #d108c995
+@patch
+def _repr_markdown_(self:DocmentTbl):
+    if not self.has_docment: return ''
+    _tbl = [self.hdr_str, self.params_str]
+    if self.has_return: _tbl.append(self.return_str)
+    return '\n'.join(_tbl)
+
+DocmentTbl.__str__ = DocmentTbl._repr_markdown_
 
 # %% #5af61ab1
 class DocmentList(_DocmentBase):
@@ -467,6 +467,10 @@ def _unwrap_sym(sym):
     if not hasattr(sym, '__signature__'): sym = getattr(sym, '__wrapped__', sym)
     return (sym.fget or sym.fset or sym) if isinstance(sym, property) else sym
 
+def _fullname(o):
+    module,name = getattr(o, "__module__", None),qual_name(o)
+    return name if module is None or module in ('__main__','builtins') else module + '.' + name
+
 def can_render(sym):
     "Check if `sym` has a renderable signature"
     sym = _unwrap_sym(sym)
@@ -476,10 +480,6 @@ def can_render(sym):
     except (ValueError, TypeError): return False
 
 # %% #9de89cb6
-def _fullname(o):
-    module,name = getattr(o, "__module__", None),qual_name(o)
-    return name if module is None or module in ('__main__','builtins') else module + '.' + name
-
 class ShowDocRenderer:
     def __init__(self, sym, name:str|None=None, title_level:int=3, maxline:int=110):
         "Show documentation for `sym`"
@@ -514,12 +514,10 @@ def split_first_para(
 
 def _ital_first(s:str):
     "Surround first paragraph with * for markdown italics, preserving leading spaces and unwrapping hard-wrapped prose"
-    blks = md_blocks(s or '')
-    i = next((i for i, b in enumerate(blks) if b.kind != 'blank'), None)
-    if i is None or blks[i].kind != 'para': return s
+    b = first(b for b in md_blocks(s or '') if b.kind != 'blank')
+    if not b or b.kind != 'para': return s
     p1, rest = split_first_para(s)
-    lead = p1[:len(p1) - len(p1.lstrip())]
-    p1 = f'{lead}*{p1.lstrip()}*'
+    p1 = re.sub(r'^(\s*)(.*)$', r'\1*\2*', p1)
     return f'{p1}\n{rest}' if rest.strip() else p1
 
 # %% #c2aa24dd

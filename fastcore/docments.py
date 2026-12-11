@@ -187,20 +187,24 @@ def _docment_srcs(s):
     res, seen = [], set()
     def _walk(f):
         if f is None or id(f) in seen: return
-        seen.add(id(f)); res.append(f)
-        for w in getattr(f, '__delwraps__', ()) or (getattr(f, '__delwrap__', None),): _walk(w)
+        seen.add(id(f))
+        res.append(f)
+        delegates = getattr(f, '__delwraps__', ()) or (getattr(f, '__delwrap__', None),)
+        for delegate in delegates: _walk(delegate)
     _walk(s)
     return res
 
+# %% #dcd1bab9
 def _merge_comments(srcs, returns=True, args_kwargs=False):
     docs = {}
     for src in listify(srcs):
         tree = _parses(src)
-        p = _param_locs(tree, returns=returns, args_kwargs=args_kwargs) or {}
-        start = tree.body[0].lineno if len(tree.body)==1 else 0
-        c = {o.start[0]:_clean_comment(o.string) for o in _tokens(src) if o.type==COMMENT} if p else {}
-        for k,v in p.items():
-            if docs.get(v) is None: docs[v] = _get_comment(k, v, c, p, start)
+        params = _param_locs(tree, returns=returns, args_kwargs=args_kwargs)
+        if not params: continue
+        start = tree.body[0].lineno
+        comments = {o.start[0]:_clean_comment(o.string) for o in _tokens(src) if o.type==COMMENT}
+        for line,name in params.items():
+            if docs.get(name) is None: docs[name] = _get_comment(line, name, comments, params, start)
     return docs
 
 # %% #2e865627

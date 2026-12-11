@@ -128,11 +128,8 @@ class NumpyDocString(Mapping):
         if self['Returns']: self['Returns'] = self['Returns'][0]
         
         for sec in supports_params:
-            if sec in self._parsed_data:
-                self._parsed_data[sec] = self._normalize_param_section(self._parsed_data[sec])
-        
-        for section in SECTIONS: 
-            self[section] = dedent_lines(self[section], split=False)
+            if sec in self: self[sec] = self._normalize_param_section(self[sec])
+        for section in SECTIONS: self[section] = dedent_lines(self[section], split=False)
 
     def __iter__(self): return iter(self._parsed_data)
     def __len__(self): return len(self._parsed_data)
@@ -198,16 +195,14 @@ class NumpyDocString(Mapping):
         return params
 
     def _normalize_param_section(self, val):
-        """Convert lists of `Parameter` objects into a dict or clean list."""
-        if not isinstance(val, list) or not val: return val
-        if not isinstance(val[0], Parameter): return val 
-        return {p.name: p for p in val} 
+        "Index a list of parameters by name; leave other section values unchanged."
+        if isinstance(val, list) and val and isinstance(val[0], Parameter): return {p.name:p for p in val}
+        return val
     
     def _parse_summary(self):
-        """Grab signature (if given) and summary"""
+        "Read the summary and extended description, skipping leading signature lines."
         if self._is_at_section(): return
 
-        # If several signatures present, take the last one
         while True:
             summary = self._doc.read_to_next_empty_line()
             summary_str = " ".join([s.strip() for s in summary]).strip()
@@ -237,10 +232,8 @@ class NumpyDocString(Mapping):
 
         for (section, content) in sections:
             if not section.startswith('..'):
-                section = (s.capitalize() for s in section.split(' '))
-                section = ' '.join(section)
-                if self.get(section):
-                    self._error_location("The section %s appears twice in  %s" % (section, '\n'.join(self._doc._str)))
+                section = ' '.join(s.capitalize() for s in section.split(' '))
+                if self.get(section): self._error_location("The section %s appears twice in  %s" % (section, '\n'.join(self._doc._str)))
 
             if section in ('Parameters', 'Other Parameters', 'Attributes', 'Methods'):
                 self[section] = self._parse_param_list(content)
@@ -260,7 +253,7 @@ class NumpyDocString(Mapping):
 
 
 def dedent_lines(lines, split=True):
-    """Deindent a list of lines maximally"""
+    "Remove common indentation and return a list of lines, or a single string if `split=False`."
     res = textwrap.dedent("\n".join(lines))
     if split: res = res.split("\n")
     return res

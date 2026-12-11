@@ -1164,31 +1164,41 @@ class _clsmethod:
     def __get__(self, _, f_cls): return MethodType(self.f, f_cls)
 
 # %% #3f2733ef
+def _copy_method(f, cls, name):
+    method = copy_func(f)
+    for attr in functools.WRAPPER_ASSIGNMENTS: setattr(method, attr, getattr(f, attr))
+    method.__name__,method.__qualname__ = name,f"{cls.__name__}.{name}"
+    method.__code__ = method.__code__.replace(co_qualname=method.__qualname__)
+    return method
+
 def patch_to(cls, as_prop=False, cls_method=False, set_prop=False, static_method=False, nm=None, glb=None):
     "Decorator: add `f` to `cls`"
     if glb is None: glb = sys._getframe(1).f_globals
+
+    def _bind(c, name, f):
+        if cls_method: return _clsmethod(f)
+        if static_method: return staticmethod(f)
+        if set_prop: return getattr(c, name).setter(f)
+        if as_prop: return property(f)
+        return f
+
     def _inner(f):
-        _nm = nm or f.__name__
-        onm = '_orig_'+_nm
+        name = nm or f.__name__
+        orig = '_orig_' + name
         classes = (cls,) if isinstance(cls, type) else tuplify(cls)
-        for c_ in classes:
-            nf = copy_func(f)
-            for o in functools.WRAPPER_ASSIGNMENTS: setattr(nf, o, getattr(f,o))
-            nf.__name__,nf.__qualname__ = _nm,f"{c_.__name__}.{_nm}"
-            nf.__code__ = nf.__code__.replace(co_qualname=nf.__qualname__)
-            if hasattr(c_, _nm) and not hasattr(c_, onm):
-                orig = getattr(c_, _nm)
-                raw = next((b.__dict__[_nm] for b in c_.__mro__ if _nm in b.__dict__), None)
+        for c in classes:
+            method = _copy_method(f, c, name)
+            if hasattr(c, name) and not hasattr(c, orig):
+                original_method = getattr(c, name)
+                raw = next((b.__dict__[name] for b in c.__mro__ if name in b.__dict__), None)
                 # Keep a descriptor only if class lookup resolved to it.
-                if isinstance(raw, staticmethod) and orig is raw.__func__: orig = raw
-                if isinstance(raw, (classmethod, _clsmethod)) and isinstance(orig, MethodType):
+                if isinstance(raw, staticmethod) and original_method is raw.__func__: original_method = raw
+                if isinstance(raw, (classmethod, _clsmethod)) and isinstance(original_method, MethodType):
                     func = raw.f if isinstance(raw, _clsmethod) else raw.__func__
-                    if orig.__self__ is c_ and orig.__func__ is func: orig = raw
-                setattr(c_, onm, orig)
-            attr = (_clsmethod(nf) if cls_method else staticmethod(nf) if static_method else
-                getattr(c_, _nm).setter(nf) if set_prop else property(nf) if as_prop else nf)
-            setattr(c_, _nm, attr)
-        return glb.get(_nm, builtins.__dict__.get(_nm, None))
+                    if original_method.__self__ is c and original_method.__func__ is func: original_method = raw
+                setattr(c, orig, original_method)
+            setattr(c, name, _bind(c, name, method))
+        return glb.get(name, builtins.__dict__.get(name))
     return _inner
 
 # %% #8faf7b86

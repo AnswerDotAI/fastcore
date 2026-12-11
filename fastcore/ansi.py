@@ -122,6 +122,7 @@ def _get_extended_color(numbers):
     return r, g, b
 
 
+# chkstyle: ignore
 def _ansi2anything(text, converter):
     "Convert ANSI colors to HTML or LaTeX."
     fg, bg = None, None

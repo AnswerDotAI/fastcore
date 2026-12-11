@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.19
+
+### Bug Fixes
+
+- Fix patch_targets matching non-fastcore @patch decorators ([#1006](https://github.com/AnswerDotAI/fastcore/pull/1006)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.18
 
 ### New Features

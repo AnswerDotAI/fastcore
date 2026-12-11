@@ -54,7 +54,7 @@ def _get_proc(node):
     if isinstance(node, ast.ClassDef): return _proc_class
     if not isinstance(node, functypes): return None
     if not has_deco(node, 'delegates'): return _proc_body
-    if has_deco(node, 'patch'): return _proc_patched
+    if patch_targets(node): return _proc_patched
     return _proc_func
 
 # %% #cc1a0b3f

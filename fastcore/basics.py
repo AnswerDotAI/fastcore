@@ -1167,28 +1167,38 @@ class _clsmethod:
     def __isabstractmethod__(self): return getattr(self.f, '__isabstractmethod__', False)
 
 # %% #3f2733ef
+def _copy_method(f, cls, name):
+    method = copy_func(f)
+    for attr in functools.WRAPPER_ASSIGNMENTS: setattr(method, attr, getattr(f, attr))
+    method.__name__,method.__qualname__ = name,f"{cls.__name__}.{name}"
+    method.__code__ = method.__code__.replace(co_qualname=method.__qualname__)
+    return method
+
 def patch_to(cls, as_prop=False, cls_method=False, set_prop=False, static_method=False, nm=None, glb=None):
     "Decorator: add `f` to `cls`"
     if glb is None: glb = sys._getframe(1).f_globals
+
+    def _bind(c, name, f):
+        if cls_method: return _clsmethod(f)
+        if static_method: return staticmethod(f)
+        if set_prop: return getattr(c, name).setter(f)
+        if as_prop: return property(f)
+        return f
+
     def _inner(f):
-        _nm = nm or f.__name__
-        onm = '_orig_'+_nm
+        name = nm or f.__name__
+        orig = '_orig_' + name
         classes = (cls,) if isinstance(cls, type) else tuplify(cls)
-        for c_ in classes:
-            is_abc = isinstance(c_, ABCMeta)
-            nf = copy_func(f)
-            for o in functools.WRAPPER_ASSIGNMENTS: setattr(nf, o, getattr(f,o))
-            nf.__name__,nf.__qualname__ = _nm,f"{c_.__name__}.{_nm}"
-            nf.__code__ = nf.__code__.replace(co_qualname=nf.__qualname__)
-            if hasattr(c_, _nm) and not hasattr(c_, onm):
-                orig = getattr(c_, _nm)
+        for c in classes:
+            is_abc = isinstance(c, ABCMeta)
+            method = _copy_method(f, c, name)
+            if hasattr(c, name) and not hasattr(c, orig):
+                original_method = getattr(c, name)
                 # Abstract aliases would themselves become required methods.
-                if not is_abc or not getattr(orig, '__isabstractmethod__', False): setattr(c_, onm, orig)
-            attr = (_clsmethod(nf) if cls_method else staticmethod(nf) if static_method else
-                getattr(c_, _nm).setter(nf) if set_prop else property(nf) if as_prop else nf)
-            setattr(c_, _nm, attr)
-            if is_abc: update_abstractmethods(c_)
-        return glb.get(_nm, builtins.__dict__.get(_nm, None))
+                if not is_abc or not getattr(original_method, '__isabstractmethod__', False): setattr(c, orig, original_method)
+            setattr(c, name, _bind(c, name, method))
+            if is_abc: update_abstractmethods(c)
+        return glb.get(name, builtins.__dict__.get(name))
     return _inner
 
 # %% #8faf7b86

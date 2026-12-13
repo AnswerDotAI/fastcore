@@ -128,7 +128,8 @@ class OpGroup:
     def __dir__(self): return object.__dir__(self)
     def __allow__(self): return self.ops + list(self.subgroups.values())
 
-    def _repr_markdown_(self): return self.__doc__ + '\n\nOverview only. Read `doc(group.operation)` for parameter details and `doc(group.subgroup)` to descend.'
+    def __pyskill_doc__(self): return self.__doc__ + '\n\nOverview only. Read `doc(group.operation)` for parameter details and `doc(group.subgroup)` to descend.'
+    def _repr_markdown_(self): return self.__doc__
     __repr__ = _repr_markdown_
 
 # %% #62b12f6b

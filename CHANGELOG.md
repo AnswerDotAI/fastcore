@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.20
+
+### New Features
+
+- Refactor patch_to and clean up code style across fastcore modules ([#1007](https://github.com/AnswerDotAI/fastcore/issues/1007))
+
+
 ## 2.3.19
 
 ### Bug Fixes

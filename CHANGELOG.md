@@ -2,11 +2,18 @@
 
 <!-- do not remove -->
 
+## 2.3.21
+
+### New Features
+
+- uds support ([#1010](https://github.com/AnswerDotAI/fastcore/issues/1010))
+
+
 ## 2.3.20
 
 ### New Features
 
-- Refactor patch_to and clean up code style across fastcore modules ([#1007](https://github.com/AnswerDotAI/fastcore/issues/1007))
+- Refactor `patch_to` and clean up code style across fastcore modules ([#1007](https://github.com/AnswerDotAI/fastcore/issues/1007))
 
 
 ## 2.3.19

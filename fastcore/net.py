@@ -11,10 +11,10 @@ Docs: https://fastcore.fast.ai/net.md"""
 # %% auto #0
 __all__ = ['url_default_headers', 'ExceptionsHTTP', 'urlquote', 'urlwrap', 'urlopener', 'HTTP4xxClientError',
            'HTTP5xxServerError', 'urlopen', 'urlread', 'urljson', 'urlclean', 'urlretrieve', 'urldest', 'urlsave',
-           'urlvalid', 'start_server', 'start_client', 'tobytes', 'http_response', 'recv_once', 'waitfor',
-           'waitfor_async', 'is_port_free', 'free_port', 'wait_port_free', 'wait_port_free_async',
-           'HTTP400BadRequestError', 'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError', 'HTTP403ForbiddenError',
-           'HTTP404NotFoundError', 'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError',
+           'urlvalid', 'uds_url', 'split_uds_url', 'norm_uds_url', 'start_server', 'start_client', 'tobytes',
+           'http_response', 'recv_once', 'waitfor', 'waitfor_async', 'is_port_free', 'free_port', 'wait_port_free',
+           'wait_port_free_async', 'HTTP400BadRequestError', 'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError',
+           'HTTP403ForbiddenError', 'HTTP404NotFoundError', 'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError',
            'HTTP407ProxyAuthRequiredError', 'HTTP408RequestTimeoutError', 'HTTP409ConflictError', 'HTTP410GoneError',
            'HTTP411LengthRequiredError', 'HTTP412PreconditionFailedError', 'HTTP413PayloadTooLargeError',
            'HTTP414URITooLongError', 'HTTP415UnsupportedMediaTypeError', 'HTTP416RangeNotSatisfiableError',
@@ -35,7 +35,7 @@ import json,urllib,contextlib,tempfile
 import socket,urllib.request,asyncio,time
 from urllib.request import Request
 from urllib.error import HTTPError,ContentTooShortError
-from urllib.parse import urlencode,urlparse,urlunparse
+from urllib.parse import urlencode,urlparse,urlunparse,urlsplit,urlunsplit,quote,unquote
 
 # %% #38262920
 url_default_headers = {  # chkstyle: ignore-node
@@ -192,6 +192,29 @@ def urlsave(url, dest=None, reporthook=None, headers=None, timeout=None):
 def urlvalid(x):
     "Test if `x` is a valid URL"
     return all (getattrs(urlparse(str(x)), 'scheme', 'netloc'))
+
+# %% #bdfc3574
+def uds_url(path, scheme='http+unix'):
+    "Encode Unix socket `path` as a `{scheme}://` base URL"
+    return f"{scheme}://{quote(str(path), safe='')}"
+
+def split_uds_url(url):
+    "Split an `http+unix://`, `ws+unix://`, or `unix:` URL into `(localhost_url, socket_path)`, or `(url, None)`"
+    u = urlsplit(str(url))
+    if not (u.scheme == 'unix' or u.scheme.endswith('+unix')): return url, None
+    sock = unquote(u.netloc + u.path).rstrip('/') if u.scheme == 'unix' else unquote(u.netloc)
+    if not sock: raise ValueError(f"Missing socket path in {url!r}")
+    scheme = 'http' if u.scheme == 'unix' else u.scheme[:-5]
+    path = '/' if u.scheme == 'unix' else (u.path or '/')
+    return urlunsplit((scheme, 'localhost', path, u.query, u.fragment)), sock
+
+def norm_uds_url(url, scheme='http+unix'):
+    "Normalize `unix:`, `http+unix://`, and `ws+unix://` URLs; return other URLs unchanged"
+    u = urlsplit(str(url))
+    if not (u.scheme == 'unix' or u.scheme.endswith('+unix')): return url
+    _, sock = split_uds_url(url)
+    if u.scheme == 'unix': return uds_url(sock, scheme)
+    return urlunsplit((u.scheme, quote(sock, safe=''), u.path, u.query, u.fragment))
 
 # %% #f5a6de68
 def _socket_det(port,host,dgram):

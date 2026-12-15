@@ -191,7 +191,8 @@ def urlsave(url, dest=None, reporthook=None, headers=None, timeout=None):
 # %% #1e60598f
 def urlvalid(x):
     "Test if `x` is a valid URL"
-    return all (getattrs(urlparse(str(x)), 'scheme', 'netloc'))
+    u = urlparse(str(x))
+    return bool(u.scheme and (u.netloc or (u.scheme == 'unix' and u.path.rstrip('/'))))
 
 # %% #bdfc3574
 def uds_url(path, scheme='http+unix'):
@@ -213,8 +214,8 @@ def norm_uds_url(url, scheme='http+unix'):
     u = urlsplit(str(url))
     if not (u.scheme == 'unix' or u.scheme.endswith('+unix')): return url
     _, sock = split_uds_url(url)
-    if u.scheme == 'unix': return uds_url(sock, scheme)
-    return urlunsplit((u.scheme, quote(sock, safe=''), u.path, u.query, u.fragment))
+    s, p = (scheme, '') if u.scheme == 'unix' else (u.scheme, u.path)
+    return urlunsplit((s, quote(sock, safe=''), p, u.query, u.fragment))
 
 # %% #f5a6de68
 def _socket_det(port,host,dgram):

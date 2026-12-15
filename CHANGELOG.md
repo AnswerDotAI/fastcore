@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.23
+
+### Bug Fixes
+
+- Preserve query and fragment on unix: URLs and accept them in urlvalid ([#1013](https://github.com/AnswerDotAI/fastcore/pull/1013)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.22
 
 ### New Features

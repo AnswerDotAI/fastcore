@@ -20,8 +20,8 @@ Docs: https://fastcore.fast.ai/docments.md"""
 
 # %% auto #0
 __all__ = ['empty', 'docstring', 'parse_docstring', 'isdataclass', 'get_dataclass_source', 'get_source', 'get_name', 'qual_name',
-           'ann_parts', 'docments', 'sig_source', 'extract_docstrings', 'DocmentTbl', 'DocmentList', 'DocmentText',
-           'sig2str', 'can_render', 'ShowDocRenderer', 'split_first_para', 'MarkdownRenderer']
+           'ann_parts', 'docments', 'sig_source', 'extract_docstrings', 'DocmentTbl', 'DocmentList', 'format_params',
+           'DocmentText', 'sig2str', 'can_render', 'ShowDocRenderer', 'split_first_para', 'MarkdownRenderer']
 
 # %% #4c662acc
 import re,ast,inspect,linecache
@@ -378,37 +378,45 @@ def _type_str(anno):
     anno = ann_parts(anno)[0]
     return inspect.formatannotation(anno).removeprefix('typing.').strip("'")
 
+def _fmt_param(nm, p):
+    anno,default = p.get('anno',empty), p.get('default',empty)
+    anno = f':{_type_str(anno)}' if anno != empty else ''
+    default = f'={_fmt_default(default)}' if default != empty else ''
+    return nm + anno + default
+
+# %% #ea3c2442
+def format_params(
+    params, # signature(f).parameters or docments(f, full=True)
+    fmt=None, # Format (name, parameter) without any leading * or **
+):
+    "Return (label, parameter) pairs in signature order, with None for the / and * separators."
+    res,prev,star = [],None,False
+    for name,p in params.items():
+        if name=='return': continue
+        kind = p.kind
+        if prev==Parameter.POSITIONAL_ONLY and kind!=prev: res.append(('/', None))
+        if kind==Parameter.KEYWORD_ONLY and not star: res.append(('*', None))
+        if kind in (Parameter.VAR_POSITIONAL, Parameter.KEYWORD_ONLY): star = True
+        if fmt is None and isinstance(p, Parameter): label = str(p)
+        else:
+            pre = '*' if kind==Parameter.VAR_POSITIONAL else '**' if kind==Parameter.VAR_KEYWORD else ''
+            label = pre + (fmt or _fmt_param)(name,p)
+        res.append((label, p))
+        prev = kind
+    if prev==Parameter.POSITIONAL_ONLY: res.append(('/', None))
+    return res
+
 # %% #4c78c84f
 class DocmentText(_DocmentBase):
     def __init__(self, obj, maxline=110, docstring=True):
         super().__init__(obj)
         self.maxline,self.docstring = maxline,docstring
 
-    def _fmt_param(self, nm, p):
-        anno,default,kind = p.get('anno',empty), p.get('default',empty), p.get('kind')
-        pre = '*' if kind==Parameter.VAR_POSITIONAL else '**' if kind==Parameter.VAR_KEYWORD else ''
-        anno = f':{_type_str(anno)}' if anno != empty else ''
-        default = f'={_fmt_default(default)}' if default != empty else ''
-        return pre + nm + anno + default
-
     def _repr_markdown_(self): return f"```python\n{self}\n```"
 
 # %% #ae2624ea
 @patch(as_prop=True)
-def params(self:DocmentText):
-    res,prev,star = [],None,False
-    for k,v in self.dm.items():
-        if k=='return': continue
-        kind = v.get('kind')
-        if prev==Parameter.POSITIONAL_ONLY and kind!=prev: res.append(('/', None))
-        if kind==Parameter.KEYWORD_ONLY and not star:
-            res.append(('*', None))
-            star = True
-        if kind==Parameter.VAR_POSITIONAL: star = True
-        res.append((self._fmt_param(k,v), v.get('docment','')))
-        prev = kind
-    if prev==Parameter.POSITIONAL_ONLY: res.append(('/', None))
-    return res
+def params(self:DocmentText): return [(s,p.docment if p is not None else None) for s,p in format_params(self.dm)]
 
 # %% #35564516
 def _clean_text_sig(obj):

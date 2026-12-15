@@ -21,7 +21,15 @@ r"""Write idiomatic Python with `fastcore`: `L`, `@patch`, `store_attr`, `@deleg
 
 ### Core idioms (`basics`, `xtras`, `meta`, `docments`, `test`)
 
-- `doc(fastcore.basics)` (large; search via `xdir`/`docfind`): `@patch` (`as_prop`, `cls_method`, `static_method`) adds methods via `self:` annotation; `store_attr()` binds `__init__` args; `~Self.foo().bar` replaces `lambda o: o.foo().bar` (capital `S`, no parens); curried ops (`lt(3)`, `in_(vals)`) bind 2nd arg
+- `doc(fastcore.basics)` (large; search via `xdir`/`docfind`): `@patch` (`as_prop`, `cls_method`, `static_method`) adds methods via `self:` annotation; `~Self.foo().bar` replaces `lambda o: o.foo().bar` (capital `S`, no parens); curried ops (`lt(3)`, `in_(vals)`) bind 2nd arg
+- Fixed fields: prefer ordinary classes with `BasicRepr` and `store_attr()` over `@dataclass`
+
+```python
+class Point(BasicRepr):
+    "A point in the Cartesian plane."
+    def __init__(self, x:float, y:float): store_attr()
+```
+
 - `doc(fastcore.xtras)` (search via `xdir`/`docfind`): `Path` extensions (`ls()`, `read_json`/`write_json`/`read_jsonl`, `mk_write`, `delete`), `dict2obj`/`obj2dict`, `run`, `atomic_save`, `globtastic`, `Config`, `timed_cache`
 - `doc(fastcore.meta)`, `doc(fastcore.docments)`: `@delegates(callee)` exposes forwarded `**kwargs` in signatures/help/docs (collector MUST be `kwargs`; `@delegated` fills defaults); trailing `# comment` docments drive `doc()`, `fastship`, `fastcore.script`
 - `doc(fastcore.test)`: `test_eq`/`test_ne`/`test_close`/`test_is`, `test(a, b, in_)` (shows both values on failure), `with expect_fail(Exc, contains=..., regex=...):` (prefer over `test_fail`)

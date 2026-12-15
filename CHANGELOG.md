@@ -2,6 +2,74 @@
 
 <!-- do not remove -->
 
+## 2.3.21
+
+### New Features
+
+- uds support ([#1010](https://github.com/AnswerDotAI/fastcore/issues/1010))
+
+
+## 2.3.20
+
+### New Features
+
+- Refactor `patch_to` and clean up code style across fastcore modules ([#1007](https://github.com/AnswerDotAI/fastcore/issues/1007))
+
+
+## 2.3.19
+
+### Bug Fixes
+
+- Fix patch_targets matching non-fastcore @patch decorators ([#1006](https://github.com/AnswerDotAI/fastcore/pull/1006)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.18
+
+### New Features
+
+- Add `merge_ranges`, `context_ranges`, and `is_export_call`; pass args/kwargs in instantiate ([#1005](https://github.com/AnswerDotAI/fastcore/issues/1005))
+
+
+## 2.3.17
+
+### New Features
+
+- Refactor modules for style, drop `get_annotations_ex`, add `running_loop`, support stacked delegates, fix L/net/xml edge cases ([#1004](https://github.com/AnswerDotAI/fastcore/issues/1004))
+
+
+## 2.3.16
+
+### New Features
+
+- Extract `jpg_size`, `gif_size`, `png_size`, `wrap_sync_async`, and LRUCache in xtras; refactor flexicache and helpers ([#1003](https://github.com/AnswerDotAI/fastcore/issues/1003))
+- Add `view_lines` and `find_cells` before/after context; fix `get_source_link` URLs and flexicache LRU/error handling ([#1002](https://github.com/AnswerDotAI/fastcore/issues/1002))
+
+
+## 2.3.15
+
+### New Features
+
+- Add shared edit journal and harness env initializer ([#1000](https://github.com/AnswerDotAI/fastcore/pull/1000)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.14
+
+### New Features
+
+- Recognize ship_export() and [tool.fastship] lib-path in nbio and project helpers ([#999](https://github.com/AnswerDotAI/fastcore/pull/999)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.13
+
+### New Features
+
+- Support saved directives in does_cell_eval, shorten console_help, and migrate to fastship ([#998](https://github.com/AnswerDotAI/fastcore/pull/998)), thanks to [@jph00](https://github.com/jph00)
+
+### Bug Fixes
+
+- Make parallel_async_gen early-exit test deterministic ([#995](https://github.com/AnswerDotAI/fastcore/pull/995)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.12
 
 ### New Features

@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         os:  [ubuntu, macos] #,windows]
-        py:  ["3.10", "3.11", "3.12", "3.13"]
+        py:  ["3.11", "3.12", "3.13"]
         include:
           #- os: windows
           #  shell: "/usr/bin/bash"
@@ -29,17 +29,9 @@ jobs:
             shell: "/bin/bash"
     runs-on: ${{ matrix.os }}-latest
     steps:
-    - uses: actions/checkout@v7
-    - name: Set up Python
-      uses: actions/setup-python@v7
+    - uses: AnswerDotAI/workflows/ship-ci@master
       with:
         python-version: ${{ matrix.py }}
-    - name: Install dependencies
-      run: |
-        pip install -Uqq "nbdev>3"
-        pip install -e ".[dev]"
-        python -c "import matplotlib.pyplot"
-    - name: Run tests
-      run: nbdev-test
+        setup: python -c "import matplotlib.pyplot"
       env:
-        SHELL:  ${{ matrix.shell }}
+        SHELL: ${{ matrix.shell }}

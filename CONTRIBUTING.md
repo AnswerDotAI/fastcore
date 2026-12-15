@@ -12,11 +12,7 @@ install](https://stackoverflow.com/questions/35064426/when-would-the-e-editable-
 pip install -e '.[dev]'
 ```
 
-Run the following command to install git hooks that run automatic scripts during each commit and merge. These scripts strip the notebooks of superfluous metadata (and avoid merge conflicts):
-
-```
-nbdev_install_hooks
-```
+Configure `fastship`'s Git diff and merge drivers (see [Git-Friendly Jupyter](https://ship.fast.ai/tutorials/git_friendly_jupyter.html)) and run `ship-clean` to strip superfluous notebook metadata and avoid merge conflicts.
 
 ## Did you find a bug?
 
@@ -40,5 +36,5 @@ nbdev_install_hooks
 
 ## Do you want to contribute to the documentation?
 
-* Docs are automatically created from the notebooks in the nbs folder.
+* Docs are automatically created from the notebooks in the ship folder.
 

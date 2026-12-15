@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.22
+
+### New Features
+
+- Add WarmWorker in parallel and `format_params` in docments ([#1012](https://github.com/AnswerDotAI/fastcore/issues/1012))
+
+
 ## 2.3.21
 
 ### New Features

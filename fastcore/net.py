@@ -1,8 +1,8 @@
 """Network, HTTP, and URL functions
 
-Every URL function here goes through `urlopen`. It quotes the URL, sends `url_default_headers`, and encodes `data`. On an HTTP error it raises the status-specific exception for the code, such as `HTTP404NotFoundError` or `HTTP503ServiceUnavailableError`. Each is a subclass of `HTTP4xxClientError` or `HTTP5xxServerError`. Its message includes the response body. The module also has TCP and Unix-socket clients and servers, and helpers that wait for a condition or a free port.
+Every URL function here goes through `urlopen`. It quotes the URL, sends `url_default_headers`, and encodes `data`. On an HTTP error it raises the status-specific exception for the code, such as `HTTP404NotFoundError` or `HTTP503ServiceUnavailableError`. Each is a subclass of `HTTP4xxClientError` or `HTTP5xxServerError`. Its message includes the response body. The module also has TCP and Unix-socket clients and servers, and helpers that wait for a condition, a ready socket, or a free port.
 
-URLs: `urlopen`/`urlread`/`urljson`/`urlsave`/`urlretrieve`; sockets: `start_server`/`start_client`; waiting: `waitfor`/`wait_port_free`.
+URLs: `urlopen`/`urlread`/`urljson`/`urlsave`/`urlretrieve`; sockets: `start_server`/`start_client`; waiting: `waitfor`/`wait_port`/`wait_port_free`.
 
 Docs: https://fastcore.fast.ai/net.md"""
 
@@ -13,26 +13,27 @@ __all__ = ['url_default_headers', 'ExceptionsHTTP', 'urlquote', 'urlwrap', 'urlo
            'HTTP5xxServerError', 'urlopen', 'urlread', 'urljson', 'urlclean', 'urlretrieve', 'urldest', 'urlsave',
            'urlvalid', 'uds_url', 'split_uds_url', 'norm_uds_url', 'start_server', 'start_client', 'tobytes',
            'http_response', 'recv_once', 'waitfor', 'waitfor_async', 'is_port_free', 'free_port', 'wait_port_free',
-           'wait_port_free_async', 'HTTP400BadRequestError', 'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError',
-           'HTTP403ForbiddenError', 'HTTP404NotFoundError', 'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError',
-           'HTTP407ProxyAuthRequiredError', 'HTTP408RequestTimeoutError', 'HTTP409ConflictError', 'HTTP410GoneError',
-           'HTTP411LengthRequiredError', 'HTTP412PreconditionFailedError', 'HTTP413PayloadTooLargeError',
-           'HTTP414URITooLongError', 'HTTP415UnsupportedMediaTypeError', 'HTTP416RangeNotSatisfiableError',
-           'HTTP417ExpectationFailedError', 'HTTP418AmAteapotError', 'HTTP421MisdirectedRequestError',
-           'HTTP422UnprocessableEntityError', 'HTTP423LockedError', 'HTTP424FailedDependencyError',
-           'HTTP425TooEarlyError', 'HTTP426UpgradeRequiredError', 'HTTP428PreconditionRequiredError',
-           'HTTP429TooManyRequestsError', 'HTTP431HeaderFieldsTooLargeError', 'HTTP451LegalReasonsError',
-           'HTTP500InternalServerError', 'HTTP501NotImplementedError', 'HTTP502BadGatewayError',
-           'HTTP503ServiceUnavailableError', 'HTTP504GatewayTimeoutError', 'HTTP505HTTPVersionNotSupportedError',
-           'HTTP506VariantAlsoNegotiatesError', 'HTTP507InsufficientStorageError', 'HTTP508LoopDetectedError',
-           'HTTP510NotExtendedError', 'HTTP511NetworkAuthenticationRequiredError']
+           'wait_port_free_async', 'can_connect', 'wait_port', 'wait_port_async', 'HTTP400BadRequestError',
+           'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError', 'HTTP403ForbiddenError', 'HTTP404NotFoundError',
+           'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError', 'HTTP407ProxyAuthRequiredError',
+           'HTTP408RequestTimeoutError', 'HTTP409ConflictError', 'HTTP410GoneError', 'HTTP411LengthRequiredError',
+           'HTTP412PreconditionFailedError', 'HTTP413PayloadTooLargeError', 'HTTP414URITooLongError',
+           'HTTP415UnsupportedMediaTypeError', 'HTTP416RangeNotSatisfiableError', 'HTTP417ExpectationFailedError',
+           'HTTP418AmAteapotError', 'HTTP421MisdirectedRequestError', 'HTTP422UnprocessableEntityError',
+           'HTTP423LockedError', 'HTTP424FailedDependencyError', 'HTTP425TooEarlyError', 'HTTP426UpgradeRequiredError',
+           'HTTP428PreconditionRequiredError', 'HTTP429TooManyRequestsError', 'HTTP431HeaderFieldsTooLargeError',
+           'HTTP451LegalReasonsError', 'HTTP500InternalServerError', 'HTTP501NotImplementedError',
+           'HTTP502BadGatewayError', 'HTTP503ServiceUnavailableError', 'HTTP504GatewayTimeoutError',
+           'HTTP505HTTPVersionNotSupportedError', 'HTTP506VariantAlsoNegotiatesError',
+           'HTTP507InsufficientStorageError', 'HTTP508LoopDetectedError', 'HTTP510NotExtendedError',
+           'HTTP511NetworkAuthenticationRequiredError']
 
 # %% #05c808e7
 from .utils import *
 from .parallel import *
 
 import json,urllib,contextlib,tempfile
-import socket,urllib.request,asyncio,time
+import socket,urllib.request,asyncio,time,inspect
 from urllib.request import Request
 from urllib.error import HTTPError,ContentTooShortError
 from urllib.parse import urlencode,urlparse,urlunparse,urlsplit,urlunsplit,quote,unquote
@@ -220,7 +221,7 @@ def norm_uds_url(url, scheme='http+unix'):
 # %% #f5a6de68
 def _socket_det(port,host,dgram):
     if isinstance(port,int): family,addr = socket.AF_INET,(host or socket.gethostname(),port)
-    else: family,addr = socket.AF_UNIX,port
+    else: family,addr = socket.AF_UNIX,os.fspath(port)
     return family,addr,(socket.SOCK_STREAM,socket.SOCK_DGRAM)[dgram]
 
 # %% #c49c53ed
@@ -271,19 +272,22 @@ def recv_once(host:str='localhost', port:int=8000):
     return _serve()
 
 # %% #8896fe36
-def _waitfor(f, timeout, msg):
-    end = time.time()+timeout
+def waitfor(f, timeout=20, msg=None, delay=0.1):
+    "Call `f` every `delay`s until it returns truthy, raising `TimeoutError` with `msg` after `timeout` secs"
+    end = time.monotonic()+timeout
     while not f():
-        if time.time()>end: raise TimeoutError(msg or f"Timeout after {timeout}s")
-        yield 0.1
+        if time.monotonic()>end: raise TimeoutError(msg or f"Timeout after {timeout}s")
+        time.sleep(min(delay, max(end-time.monotonic(), 0)))
 
-def waitfor(f, timeout=20, msg=None):
-    "Call `f` every 0.1s until it returns truthy, raising `TimeoutError` with `msg` after `timeout` secs"
-    for d in _waitfor(f, timeout, msg): time.sleep(d)
-
-async def waitfor_async(f, timeout=20, msg=None):
-    "Async version of `waitfor`"
-    for d in _waitfor(f, timeout, msg): await asyncio.sleep(d)
+async def waitfor_async(f, timeout=20, msg=None, delay=0.1):
+    "Async version of `waitfor`; `f` may be sync or async"
+    end = time.monotonic()+timeout
+    while True:
+        res = f()
+        if inspect.isawaitable(res): res = await res
+        if res: return
+        if time.monotonic()>end: raise TimeoutError(msg or f"Timeout after {timeout}s")
+        await asyncio.sleep(min(delay, max(end-time.monotonic(), 0)))
 
 # %% #38a94895
 def is_port_free(port, host='localhost'):
@@ -312,3 +316,58 @@ def wait_port_free(port, host='localhost', max_wait=20):
 async def wait_port_free_async(port, host='localhost', max_wait=20):
     "Async wait for `port` to be free on `host`"
     await waitfor_async(partial(is_port_free, port, host), max_wait, f"Port {host}:{port} not free after {max_wait}s")
+
+# %% #b9fd7b3f
+def can_connect(
+    port:int|str|Path, # TCP port number or Unix domain socket path
+    host:str='localhost', # Hostname for TCP ports (ignored for Unix sockets)
+    timeout:float=1.0, # Connection timeout in seconds
+) -> bool:
+    "Can a stream connection be opened to `port` on `host` (or Unix socket `port`)?"
+    try:
+        if isinstance(port, int):
+            with socket.create_connection((host or socket.gethostname(), port), timeout=timeout): return True
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect(os.fspath(port))
+        return True
+    except OSError: return False
+
+async def _can_connect_async(port, host, timeout):
+    coro = asyncio.open_connection(host or socket.gethostname(), port) if isinstance(port, int) else asyncio.open_unix_connection(os.fspath(port))
+    try: _,w = await asyncio.wait_for(coro, timeout=timeout)
+    except (OSError, TimeoutError): return False
+    w.close()
+    with contextlib.suppress(OSError): await w.wait_closed()
+    return True
+
+# %% #ea718e17
+def _port_wait(port, host, max_wait, proc, fn):
+    end = time.monotonic() + max_wait
+    lbl = f"Port {host}:{port}" if isinstance(port, int) else f"Socket {port}"
+    def _ready():
+        if proc is not None:
+            rc = proc.poll() if hasattr(proc, 'poll') else proc.returncode
+            if rc is not None: raise RuntimeError(f"Process exited early with status {rc}")
+        return fn(port, host, max(min(end-time.monotonic(), 1.0), 0.001))
+    return _ready, f"{lbl} not ready after {max_wait}s"
+
+def wait_port(
+    port:int|str|Path, # TCP port number or Unix domain socket path
+    host:str='localhost', # Hostname for TCP ports (ignored for Unix sockets)
+    max_wait:float=20, # Maximum seconds to wait before raising `TimeoutError`
+    proc=None, # Optional `subprocess.Popen` or `asyncio.subprocess.Process` to fail fast if it exits
+):
+    "Wait for `port` on `host` (or Unix socket `port`) to accept connections"
+    f,msg = _port_wait(port, host, max_wait, proc, can_connect)
+    waitfor(f, max_wait, msg, delay=0.05)
+
+async def wait_port_async(
+    port:int|str|Path, # TCP port number or Unix domain socket path
+    host:str='localhost', # Hostname for TCP ports (ignored for Unix sockets)
+    max_wait:float=20, # Maximum seconds to wait before raising `TimeoutError`
+    proc=None, # Optional `subprocess.Popen` or `asyncio.subprocess.Process` to fail fast if it exits
+):
+    "Async wait for `port` on `host` (or Unix socket `port`) to accept connections"
+    f,msg = _port_wait(port, host, max_wait, proc, _can_connect_async)
+    await waitfor_async(f, max_wait, msg, delay=0.05)

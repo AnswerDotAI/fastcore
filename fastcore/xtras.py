@@ -47,18 +47,18 @@ Docs: https://fastcore.fast.ai/xtras.md"""
 __all__ = ['UNSET', 'spark_chars', 'walk_join', 'walk', 'exttypes', 'globtastic', 'pglob', 'maybe_open', 'mkdir', 'jpg_size',
            'gif_size', 'png_size', 'image_size', 'img_bytes', 'detect_mime', 'to_data_url', 'from_data_url', 'bunzip',
            'loads', 'dumps', 'loads_multi', 'untar_dir', 'repo_details', 'shell', 'run', 'ssh', 'rsync_multi',
-           'open_file', 'save_pickle', 'load_pickle', 'parse_env', 'expand_wildcards', 'atomic_save', 'load_mod',
-           'import_no_init', 'save_config_file', 'read_config_file', 'find_file_parents', 'Config', 'Unset', 'dict2obj',
-           'obj2dict', 'repr_dict', 'is_listy', 'mapped', 'take_lines', 'loads_jsonl', 'toml_val', 'dumps_toml',
-           'write_if_changed', 'IterLen', 'ReindexCollection', 'SaveReturn', 'trim_wraps', 'save_iter', 'asave_iter',
-           'strloader', 'frontmatter', 'clean_cli_output', 'unqid', 'rtoken_hex', 'friendly_name', 'n_friendly_names',
-           'exec_eval', 'get_source_link', 'sparkline', 'modify_exception', 'round_multiple', 'set_num_threads',
-           'join_path_file', 'autostart', 'EventTimer', 'stringfmt_names', 'PartialFormatter', 'partial_format',
-           'truncstr', 'trunc_ctr', 'TruncatedString', 'fenced', 'fenced_blocks', 'md_sub', 'MdBlock', 'md_blocks',
-           'md_unwrap', 'str_diff', 'utc2local', 'local2utc', 'trace', 'modified_env', 'ContextManagers', 'shufflish',
-           'console_help', 'hl_md', 'type2str', 'dataclass_src', 'nullable_dc', 'make_nullable', 'flexiclass', 'asdict',
-           'vars_pub', 'is_typeddict', 'is_namedtuple', 'CachedIter', 'wrap_sync_async', 'LRUCache', 'flexicache',
-           'time_policy', 'mtime_policy', 'timed_cache']
+           'open_file', 'save_pickle', 'load_pickle', 'parse_env', 'expand_wildcards', 'private_mode', 'mkdir_private',
+           'atomic_save', 'load_mod', 'import_no_init', 'save_config_file', 'read_config_file', 'find_file_parents',
+           'Config', 'Unset', 'dict2obj', 'obj2dict', 'repr_dict', 'is_listy', 'mapped', 'take_lines', 'loads_jsonl',
+           'toml_val', 'dumps_toml', 'write_if_changed', 'IterLen', 'ReindexCollection', 'SaveReturn', 'trim_wraps',
+           'save_iter', 'asave_iter', 'strloader', 'frontmatter', 'clean_cli_output', 'unqid', 'rtoken_hex',
+           'friendly_name', 'n_friendly_names', 'exec_eval', 'get_source_link', 'sparkline', 'modify_exception',
+           'round_multiple', 'set_num_threads', 'join_path_file', 'autostart', 'EventTimer', 'stringfmt_names',
+           'PartialFormatter', 'partial_format', 'truncstr', 'trunc_ctr', 'TruncatedString', 'fenced', 'fenced_blocks',
+           'md_sub', 'MdBlock', 'md_blocks', 'md_unwrap', 'str_diff', 'utc2local', 'local2utc', 'trace', 'modified_env',
+           'ContextManagers', 'shufflish', 'console_help', 'hl_md', 'type2str', 'dataclass_src', 'nullable_dc',
+           'make_nullable', 'flexiclass', 'asdict', 'vars_pub', 'is_typeddict', 'is_namedtuple', 'CachedIter',
+           'wrap_sync_async', 'LRUCache', 'flexicache', 'time_policy', 'mtime_policy', 'timed_cache']
 
 # %% #3401d507
 from .imports import *
@@ -68,7 +68,7 @@ from .ansi import strip_ansi
 
 from importlib import import_module
 from functools import wraps
-import inspect,string,struct,time,dataclasses,json
+import inspect,string,struct,time,dataclasses,json,stat
 from enum import Enum
 from contextlib import contextmanager,ExitStack
 from datetime import date, datetime, time as dt_time, timezone
@@ -473,38 +473,84 @@ def expand_wildcards(code):
     return code
 
 # %% #15c2b62c
+def _keep_sgid(d):
+    if not hasattr(os, 'geteuid'): return
+    st = d.stat()
+    if not (st.st_mode & stat.S_ISGID) and (os.geteuid()==0 or st.st_gid in (os.getegid(), *os.getgroups())):
+        os.chmod(d, stat.S_IMODE(st.st_mode) | stat.S_ISGID)
+
 @patch
 def mkdir_perms(self:Path, mode=0o777, parents=False, exist_ok=False, uid=-1, gid=-1):
-    "Create directory like Path.mkdir but optionally set uid/gid on newly created dirs"
-    if self.exists() and not exist_ok: raise FileExistsError(self)
-    to_create = []
-    p = self
+    "Create directory like Path.mkdir, optionally setting uid/gid or per-dir mode on newly created dirs"
+    if self.exists() and (not exist_ok or not self.is_dir()): raise FileExistsError(self)
+    todo,p = [],self
     while not p.exists():
-        to_create.append(p)
-        if parents: p = p.parent
-        else: break
-    for d in reversed(to_create):
-        try: d.mkdir(mode=mode)
+        todo.append(p)
+        if not parents or p.parent==p: break
+        p = p.parent
+    for d in reversed(todo):
+        m = mode(d.parent) if callable(mode) else mode
+        try: d.mkdir(mode=m)
         except FileExistsError:
-            if d==self and not exist_ok: raise
+            if d==self and (not exist_ok or not d.is_dir()): raise
             continue
         if uid>-1 or gid>-1: os.chown(d, uid, gid)
+        if m & stat.S_ISGID: _keep_sgid(d)
+    return self
+
+# %% #879f1dc4
+def private_mode(
+    parent:Path|str,   # Existing parent directory where the file or subdirectory lives
+    is_dir:bool=False, # Return directory mode (`0o2750`/`0o700`) instead of file mode (`0o640`/`0o600`)?
+) -> int:
+    "Return `0o640`/`0o2750` when `$HOME` and `parent` both have setgid and matching GIDs, else `0o600`/`0o700`."
+    if os.environ.get('HOME') == '': return 0o700 if is_dir else 0o600
+    try: hs,ps = Path.home().stat(),Path(parent).stat()
+    except (OSError, RuntimeError): return 0o700 if is_dir else 0o600
+    shared = bool(hs.st_mode & ps.st_mode & stat.S_ISGID) and hs.st_gid == ps.st_gid
+    return (0o2750 if shared else 0o700) if is_dir else (0o640 if shared else 0o600)
+
+# %% #99e66980
+def mkdir_private(
+    path:Path|str,      # Directory to create
+    parents:bool=True,  # Create missing parent directories too?
+    exist_ok:bool=True, # Succeed when `path` already exists as a directory?
+    uid:int=-1,         # Optional owner UID for `os.chown`
+    gid:int=-1,         # Optional group GID for `os.chown`
+) -> Path:
+    "Create directory `path`, applying `private_mode` to each newly created directory."
+    return Path(path).mkdir_perms(lambda p: private_mode(p, is_dir=True), parents=parents, exist_ok=exist_ok, uid=uid, gid=gid)
 
 # %% #832397a3
+def _open_private(parent, mode, perms, **kwargs):
+    tmp = str(parent/f'.{os.urandom(8).hex()}.tmp')
+    return open(tmp, mode, opener=lambda p, fl: os.open(p, fl | os.O_CREAT | os.O_EXCL, perms), **kwargs)
+
 @contextmanager
-def atomic_save(fn, mode='wb', uid=-1, gid=-1, **kwargs):
+def atomic_save(
+    fn,            # Destination file path
+    mode='wb',     # File open mode passed to `NamedTemporaryFile`
+    uid=-1,        # Optional owner UID for `os.chown`
+    gid=-1,        # Optional group GID for `os.chown`
+    perms=None,    # Optional file permissions (e.g. `0o640`); overrides `private` mode if both are set
+    private=False, # Create missing parents with `mkdir_private` and apply `private_mode` (subject to umask)?
+    **kwargs
+):
     "Context manager for writing a file atomically via a temp file that is renamed on close"
     from tempfile import NamedTemporaryFile as ntf
     fn = Path(fn)
-    fn.parent.mkdir_perms(parents=True, exist_ok=True, uid=uid, gid=gid)
-    with ntf(mode=mode, dir=fn.parent, delete=False, suffix='tmp', **kwargs) as f:
-        try: yield f
-        except:
-            Path(f.name).unlink(missing_ok=True)
-            raise
-    if uid>-1 or gid>-1: os.chown(f.name, uid, gid)
-    Path(f.name).rename(fn)
-
+    if private: mkdir_private(fn.parent, uid=uid, gid=gid)
+    else: fn.parent.mkdir_perms(parents=True, exist_ok=True, uid=uid, gid=gid)
+    f = _open_private(fn.parent, mode, private_mode(fn.parent), **kwargs) if private and perms is None else ntf(
+        mode=mode, dir=fn.parent, delete=False, suffix='tmp', **kwargs)
+    try:
+        with f: yield f
+        if uid>-1 or gid>-1: os.chown(f.name, uid, gid)
+        if perms is not None: os.chmod(f.name, perms)
+        Path(f.name).rename(fn)
+    except:
+        Path(f.name).unlink(missing_ok=True)
+        raise
 
 # %% #52746e0e
 def load_mod(name, path):

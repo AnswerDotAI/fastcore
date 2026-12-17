@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.24
+
+### New Features
+
+- Add `wait_port`/`can_connect` helpers, async `waitfor_async` support, and `private_mode`/`mkdir_private`/`atomic_save` perms options ([#1014](https://github.com/AnswerDotAI/fastcore/issues/1014))
+
+
 ## 2.3.23
 
 ### Bug Fixes
@@ -34,7 +41,7 @@
 
 ### Bug Fixes
 
-- Fix patch_targets matching non-fastcore @patch decorators ([#1006](https://github.com/AnswerDotAI/fastcore/pull/1006)), thanks to [@jph00](https://github.com/jph00)
+- Fix `patch_targets` matching non-fastcore @patch decorators ([#1006](https://github.com/AnswerDotAI/fastcore/pull/1006)), thanks to [@jph00](https://github.com/jph00)
 
 
 ## 2.3.18

@@ -1188,7 +1188,15 @@ def patch_to(cls, as_prop=False, cls_method=False, set_prop=False, static_method
         classes = (cls,) if isinstance(cls, type) else tuplify(cls)
         for c in classes:
             method = _copy_method(f, c, name)
-            if hasattr(c, name) and not hasattr(c, orig): setattr(c, orig, getattr(c, name))
+            if hasattr(c, name) and not hasattr(c, orig):
+                original_method = getattr(c, name)
+                raw = next((b.__dict__[name] for b in c.__mro__ if name in b.__dict__), None)
+                # Keep a descriptor only if class lookup resolved to it.
+                if isinstance(raw, staticmethod) and original_method is raw.__func__: original_method = raw
+                if isinstance(raw, (classmethod, _clsmethod)) and isinstance(original_method, MethodType):
+                    func = raw.f if isinstance(raw, _clsmethod) else raw.__func__
+                    if original_method.__self__ is c and original_method.__func__ is func: original_method = raw
+                setattr(c, orig, original_method)
             setattr(c, name, _bind(c, name, method))
         return glb.get(name, builtins.__dict__.get(name))
     return _inner

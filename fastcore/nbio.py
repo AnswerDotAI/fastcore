@@ -913,6 +913,8 @@ def is_export_call(src:str) -> bool:
     if not src or not any(f'{n}(' in src for n in names): return False
     try: tree = ast.parse(src)
     except SyntaxError: return True
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)): n.body = []
     return any(isinstance(n, ast.Call) and (getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)) in names for n in ast.walk(tree))
 
 # %% #4db01b15

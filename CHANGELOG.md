@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.26
+
+### New Features
+
+- Add apply_out_msg output accumulator and ipycore run_cell support ([#1016](https://github.com/AnswerDotAI/fastcore/pull/1016)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.25
 
 ### Bug Fixes

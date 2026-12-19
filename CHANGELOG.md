@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.25
+
+### Bug Fixes
+
+- Don't skip notebook cells that define functions containing export calls ([#1015](https://github.com/AnswerDotAI/fastcore/pull/1015)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.24
 
 ### New Features

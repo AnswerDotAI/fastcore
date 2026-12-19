@@ -241,8 +241,9 @@ async def parallel_async_gen(f, items, *args, n_workers=16, pause=0,
                 if return_exceptions and isinstance(e, Exception): return i, e
                 if cancel_on_exit: stopped = True
                 raise
-    tasks = [asyncio.ensure_future(limited_task(i, o)) for i,o in enumerate(items)]
+    tasks = []
     try:
+        for i,o in enumerate(items): tasks.append(asyncio.ensure_future(limited_task(i, o)))
         for t in asyncio.as_completed(tasks): yield await t
     finally:
         if cancel_on_exit:

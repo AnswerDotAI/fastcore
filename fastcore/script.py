@@ -237,7 +237,9 @@ def _pkg_version(func):
     if pkg=='__main__': return None
     ver = getattr(sys.modules.get(pkg), '__version__', None)
     if ver is None:
-        try: ver = importlib.metadata.version(pkg)
+        eps = importlib.metadata.entry_points(group='console_scripts')
+        dist = next((e.dist for e in eps if e.module==func.__module__ and e.attr==func.__name__), None)
+        try: ver = dist.version if dist else importlib.metadata.version(pkg)
         except importlib.metadata.PackageNotFoundError: return None
     return f'{pkg} {ver}'
 

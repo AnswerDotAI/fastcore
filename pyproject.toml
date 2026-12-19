@@ -25,7 +25,7 @@ Documentation = "https://fastcore.fast.ai/"
 [project.entry-points.fastship]
 fastcore = "fastcore._modidx:d"
 [project.optional-dependencies]
-dev = ['numpy', 'matplotlib', 'pillow', 'torch', 'pandas', 'nbclassic', 'plum-dispatch', 'remold', 'fastship']
+dev = ['numpy', 'matplotlib', 'pillow', 'torch', 'pandas', 'nbclassic', 'plum-dispatch', 'remold', 'fastship', 'ipycore>=0.1.0']
 
 
 [project.scripts]

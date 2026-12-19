@@ -20,7 +20,7 @@ __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace',
            'render_output', 'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'Notebook',
            'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge',
            'update_cell', 'is_export_call', 'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out',
-           'msgs2outs']
+           'apply_out_msg', 'msgs2outs']
 
 # %% #954ca1aa
 from .basics import *
@@ -972,6 +972,8 @@ async def run_cell(
     cell_id=None, # Optional cell id, passed through to `run_cell_async`
 ):
     "Run one cell on `shell`: transform, await `run_cell_async` on the calling loop, and fire the post events; returns the `ExecutionResult`"
+    if getattr(shell, 'async_posts_events', False):
+        return await shell.run_cell_async(raw_cell, store_history, silent, shell_futures=shell_futures, cell_id=cell_id)
     preprocessing_exc_tuple = None
     try: transformed_cell = shell.transform_cell(raw_cell)
     except Exception:
@@ -997,6 +999,40 @@ def msg2out(msg):
     if mt=='display_data': return dict(output_type=mt, metadata=c.get('metadata') or {}, data=c['data'])
     raise ValueError(f'Unrecognized output msg type: {mt!r}')
 
-def msgs2outs(msgs):
-    "nbformat-style output dicts for the output messages in `msgs`, skipping other message types"
-    return [msg2out(m) for m in msgs if _msg_type(m) in ('stream','execute_result','display_data','error')]
+# %% #2c1dc951
+def apply_out_msg(
+    outputs:list, # Accumulated nbformat output dicts (mutated in place)
+    msg:dict, # Jupyter iopub message dict
+    clear_pending:bool=False, # Whether a deferred `clear_output(wait=True)` is pending
+    *,
+    trunc=None, # Optional transform applied to each new or merged output dict
+) -> bool: # Updated `clear_pending` state
+    "Apply Jupyter iopub message `msg` to `outputs` in place; handles `clear_output`, `update_display_data`, and stream coalescing"
+    mt = _msg_type(msg)
+    if mt=='clear_output':
+        if not (wait := bool(nested_idx(msg, 'content', 'wait'))): outputs.clear()
+        return wait
+    if mt not in ('stream', 'execute_result', 'display_data', 'update_display_data', 'error'): return clear_pending
+    if clear_pending: outputs.clear()
+    did,isupd = nested_idx(msg, 'content', 'transient', 'display_id'), mt=='update_display_data'
+    out = msg2out(msg | dict(msg_type='display_data') if isupd else msg)
+    if mt=='stream' and outputs and (prev := outputs[-1]).get('output_type')=='stream' and prev.get('name')==out['name']:
+        txt = join_out(prev['text']) + join_out(out['text'])
+        out = outputs.pop() | dict(text=txt.splitlines(True) if isinstance(prev['text'], list) else txt)
+    out = trunc(out) if trunc else out
+    out = out | dict(metadata=(out.get('metadata') or {}) | dict(did=did)) if did and 'metadata' in out else out
+    if isupd and did and (idxs := [i for i,o in enumerate(outputs) if nested_idx(o, 'metadata', 'did')==did]):
+        for i in idxs: outputs[i] = copy.deepcopy(out) if len(idxs)>1 else out
+    else: outputs.append(out)
+    return False
+
+# %% #93ad1d27
+def msgs2outs(
+    msgs, # Iterable of Jupyter iopub message dicts
+    *,
+    trunc=None, # Optional transform applied to each new or merged output dict
+) -> list: # Accumulated nbformat output dicts
+    "nbformat-style output dicts for the output messages in `msgs`, applying clears, display updates, and stream merging"
+    outs, pending = [], False
+    for m in msgs: pending = apply_out_msg(outs, m, pending, trunc=trunc)
+    return outs

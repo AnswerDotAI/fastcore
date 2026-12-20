@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.27
+
+### New Features
+
+- Add async subprocess helpers, recognize ipycore shells, and skip async-magic patching on ipycore ([#1017](https://github.com/AnswerDotAI/fastcore/pull/1017)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.26
 
 ### New Features

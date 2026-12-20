@@ -26,9 +26,9 @@ Docs: https://fastcore.fast.ai/tools.md"""
 
 # %% auto #0
 __all__ = ['file_insert_line', 'file_str_replace', 'file_strs_replace', 'file_replace_lines', 'file_del_lines',
-           'file_ast_replace', 'insert_line', 'str_replace', 'strs_replace', 'replace_lines', 'del_lines', 'line_hash',
-           'lnhash', 'lnhash_at', 'JournalStat', 'Journal', 'record_edit', 'journal', 'init_journal', 'view_lines',
-           'view_file', 'create_file', 'file_edit', 'ast_replace']
+           'file_ast_replace', 'insert_line', 'str_replace', 'strs_replace', 'replace_spans', 'replace_lines',
+           'del_lines', 'line_hash', 'lnhash', 'lnhash_at', 'JournalStat', 'Journal', 'record_edit', 'journal',
+           'init_journal', 'view_lines', 'view_file', 'create_file', 'file_edit', 'ast_replace']
 
 # %% #578246d2
 import json,time,zlib
@@ -120,6 +120,17 @@ def strs_replace(
         text = str_replace(text, old_str, new_str, start_line=start_line, end_line=end_line,
             n_matches=n_matches, re_filter=re_filter, invert_filter=invert_filter, use_regex=use_regex)
     return text
+
+# %% #6ed0cbbf
+def replace_spans(text:str|bytes, edits):
+    "Apply disjoint `((start, end), replacement)` edits at slice offsets in the original string or bytes."
+    parts,pos = [],0
+    for (a,b),s in sorted(edits, key=lambda e:e[0]):
+        if not pos<=a<=b<=len(text): raise ValueError(f'Invalid or overlapping span: {a}:{b}')
+        parts.extend((text[pos:a], s))
+        pos = b
+    parts.append(text[pos:])
+    return text[:0].join(parts)
 
 # %% #1f61226a
 def replace_lines(

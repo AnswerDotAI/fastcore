@@ -1,4 +1,4 @@
-"""Bridging async and sync code: `run_sync`, `iter_sync`, `ctx_sync`, `athreaded`, `maybe_await`, and `then`, plus `Debounce` for coalescing bursts of calls and `RingQueue` for bounded drop-oldest async queues
+"""Bridge async and sync code with `run_sync`, `iter_sync`, `ctx_sync`, `athreaded`, `maybe_await` and `then`. Manage subprocesses with `aproc`, coalesce bursts of calls with `Debounce` and bound async queues with `RingQueue`
 
 ## Calling async code from sync code
 
@@ -28,13 +28,13 @@ Docs: https://fastcore.fast.ai/aio.md"""
 
 # %% auto #0
 __all__ = ['running_loop', 'run_sync', 'iter_sync', 'ctx_sync', 'athreaded', 'maybe_await', 'then', 'acache', 'CachedAwaitable',
-           'reawaitable', 'is_async_callable', 'to_aiter', 'maybe_aiter', 'mapa', 'noopa', 'wait_until', 'Debounce',
-           'RingQueue', 'enable_async_magics', 'disable_async_magics']
+           'reawaitable', 'is_async_callable', 'to_aiter', 'maybe_aiter', 'mapa', 'noopa', 'wait_until', 'aiter_text',
+           'stop_proc', 'aproc', 'Debounce', 'RingQueue', 'enable_async_magics', 'disable_async_magics']
 
 # %% #7e2193be
 import contextvars,threading
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager,asynccontextmanager,suppress
 from functools import wraps
 from .imports import *
 from .xtras import UNSET
@@ -196,6 +196,64 @@ async def wait_until(
         await asyncio.sleep(sleep)
     raise TimeoutError(f'Timed out waiting for {what or getattr(probe, "__name__", probe)}')
 
+# %% #3a033053
+async def aiter_text(
+    stream, # Async byte stream, e.g. `proc.stdout`
+    encoding:str='utf-8',
+    errors:str='replace', # Decoder error handling
+    chunk_size:int=4096 # Maximum bytes per read
+):
+    "Yield decoded text chunks, keeping incomplete characters across reads"
+    from codecs import getincrementaldecoder
+    decoder = getincrementaldecoder(encoding)(errors)
+    while data := await stream.read(chunk_size):
+        if text := decoder.decode(data): yield text
+    if text := decoder.decode(b'', final=True): yield text
+
+# %% #75adc586
+async def stop_proc(
+    proc, # An `asyncio.subprocess.Process`
+    grace:float=2 # Seconds to wait after terminate before killing the child
+):
+    "Stop the direct child and wait for exit. Keep draining any piped output while it stops."
+    import asyncio
+    if proc.returncode is not None: return
+    with suppress(ProcessLookupError): proc.terminate()
+    try: await asyncio.wait_for(proc.wait(), grace)
+    except TimeoutError: pass
+    finally:
+        if proc.returncode is None:
+            with suppress(ProcessLookupError): proc.kill()
+            await proc.wait()
+
+
+# %% #8e0f7567
+async def _drain(stream):
+    while await stream.read(65536): pass
+
+@asynccontextmanager
+async def aproc(
+    program, *args, # Executable and arguments
+    grace:float=2, # Seconds allowed for termination on exit
+    **kwargs # Passed to `asyncio.create_subprocess_exec`
+):
+    "Yield an asyncio process. On exit stop the child and close its pipes."
+    import asyncio
+    proc = await asyncio.create_subprocess_exec(program, *args, **kwargs)
+    try: yield proc
+    finally:
+        drains = [asyncio.create_task(_drain(s)) for s in (proc.stdout,proc.stderr) if proc.returncode is None and s and not s.at_eof()]
+        task,err = asyncio.create_task(stop_proc(proc, grace)),None
+        try:
+            while not task.done():
+                try: await asyncio.shield(task)
+                except asyncio.CancelledError as e: err = e
+        finally:
+            for t in drains: t.cancel()
+            if (tr := getattr(proc, '_transport', None)) is not None: tr.close()
+            if err is not None: raise err
+
+
 # %% #5eaf5cd7
 # chkstyle: ignore
 class Debounce:
@@ -285,10 +343,10 @@ def _await_magics(src):
 
 def enable_async_magics(
     ip,       # An `InteractiveShell`
-    fmt=None  # Optional post-await result transform, e.g. FT->HTML conversion
+    fmt=None  # Optional post-await result transform on IPython, e.g. FT->HTML conversion
 ):
-    "Let line and cell magics on `ip` be async: coroutine results are awaited. Idempotent per shell."
-    if hasattr(ip, '_amagic'): return
+    "Let line and cell magics on `ip` be async: no-op on shells with native `async_magics`; wraps `transform_cell` on IPython."
+    if hasattr(ip, '_amagic') or getattr(ip, 'async_magics', False): return
     async def _amagic(res):
         __tracebackhide__ = True
         res = await maybe_await(res)

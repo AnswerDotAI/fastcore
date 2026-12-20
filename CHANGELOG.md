@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.28
+
+### New Features
+
+- Add Python source spans, span-based editing and configurable middle truncation ([#1018](https://github.com/AnswerDotAI/fastcore/pull/1018)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.27
 
 ### New Features

@@ -363,11 +363,10 @@ def untar_dir(fname, dest, rename=False, overwrite=False, uid=-1, gid=-1):
         return dest
 
 # %% #ab91ee87
-def repo_details(url):
-    "Tuple of `owner,name` from ssh or https git repo `url`"
-    res = remove_suffix(url.strip(), '.git')
-    res = res.split(':')[-1]
-    return res.split('/')[-2:]
+def repo_details(url, default_owner=None):
+    "Extract `[owner, name]` from a Git URL or `owner/name`. Bare names return `[name]` unless `default_owner` is supplied."
+    parts = remove_suffix(url.strip(), '.git').split(':')[-1].split('/')[-2:]
+    return [default_owner, *parts] if len(parts)==1 and default_owner is not None else parts
 
 # %% #ba70e535
 def shell(*args, **kwargs):
@@ -579,10 +578,14 @@ def save_config_file(file, d, **kwargs):
     config.write(open(file, 'w'))
 
 # %% #c1e53363
-def read_config_file(file, **kwargs):
+def read_config_file(file, *, sectionless=False, **kwargs):
+    "Read the `DEFAULT` section of an INI file. Pass `sectionless=True` if the file has no section headers."
     from configparser import ConfigParser
     config = ConfigParser(**kwargs)
-    config.read(file, encoding='utf8')
+    if sectionless:
+        path = Path(file)
+        if path.exists(): config.read_string('[DEFAULT]\n' + path.read_text(encoding='utf8'), source=str(path))
+    else: config.read(file, encoding='utf8')
     return config['DEFAULT']
 
 # %% #3ab1e73c
@@ -1165,26 +1168,33 @@ def partial_format(s:str, **kwargs):
     return res,list(fmt.missing),fmt.xtra
 
 # %% #becf7a2d
+def _fit_marker(s, mx, marker):
+    mx = max(0, mx)
+    keep = min(len(s), mx)
+    while True:
+        mark = (marker(len(s)-keep) if callable(marker) else marker)[:mx]
+        if keep+len(mark)<=mx: return keep,mark
+        keep = mx-len(mark)  # A larger omission count may need another digit.
+
 def truncstr(s:str, maxlen:int, suf='…', space='', sizevar:str=None)->str:
-    "Truncate `s` to length `maxlen` (None: no limit), adding suffix `suf` if truncated; a callable `suf` gets the number of characters cut"
+    "Truncate `s` to at most `maxlen` characters including `suf` (None: no limit). A callable `suf` gets the number of characters cut."
     if maxlen is None or len(s)+len(space)<=maxlen: return s+space
     if sizevar: suf = suf.format_map({sizevar: len(s)})
-    if callable(suf):
-        f,n = suf,0
-        for _ in range(3): n = len(s)-maxlen+len(f(n))  # the count's digits change the suffix length: iterate to a fixed point
-        suf = f(n)
-    return s[:maxlen-len(suf)]+suf
+    keep,mark = _fit_marker(s, maxlen, suf)
+    return s[:keep]+mark
 
 # %% #a67b3fca
-def trunc_ctr(s:str, mx:int=1000)->str:
-    "Truncate the middle of `s` so ~`mx` chars remain, marking the elision with its `humanize`d size"
+def trunc_ctr(s:str|list, mx:int|None=1000, marker=None)->str|list:
+    "Keep both ends of `s` in at most `mx` characters or items, including `marker`. A callable marker receives the omitted count."
     if mx is None or len(s)<=mx: return s
-    h = mx//2
-    return f'{s[:h]}…[{humanize(len(s)-mx)} chars]…{s[len(s)-(mx-h):]}'
+    if marker is None: marker = lambda n: f'…[{humanize(n)} chars]…'
+    keep,mark = _fit_marker(s, mx, marker)
+    head = keep//2
+    return s[:head]+mark+s[len(s)-keep+head:]
 
 # %% #8d120ca6
 class TruncatedString(str):
-    "A `str` whose repr shows contents verbatim, middle-truncated to ~`mx` chars"
+    "A `str` whose repr uses `trunc_ctr` to fit within `mx` characters."
     def __new__(cls, s='', mx:int=1000):
         res = super().__new__(cls, s)
         res.mx = mx

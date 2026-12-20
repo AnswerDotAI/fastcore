@@ -10,7 +10,7 @@ __all__ = ['find_pyproject', 'is_uv_workspace', 'project_root', 'norm_mod', 'fin
 
 # %% #72f8a81a
 from .utils import *
-from .pyparse import parse_py, parse_py_file
+from .pyparse import PySource, parse_py, parse_py_file
 import pprint
 
 # %% #3d062ad1
@@ -103,7 +103,9 @@ def set_py_var(
     "Create, update, or remove a top-level `name = ...` assignment in `path` via AST"
     p = Path(path)
     code = p.read_text(encoding='utf-8') if p.exists() else ''
-    lines, m = code.splitlines(), parse_py(code, safe=True) if code else None
+    m = parse_py(code, safe=True)
+    src = m.src if m else PySource(code)
+    lines = [s.removesuffix('\n') for s in src.lines]
     n = m.assigns.get(name) if m else None
     if val is None:
         if not n: return False
@@ -114,9 +116,10 @@ def set_py_var(
         return write_if_changed(p, (txt + '\n') if (txt := re.sub(r'\n{3,}', '\n\n', '\n'.join(lines)).strip('\n')) else '')
     stmt = _fmt_py_var(name, val, width, indent, compact)
     if not p.exists(): return write_if_changed(p, ((header.rstrip('\n') + '\n\n') if header else '') + stmt + '\n')
-    if n: lines[n.lineno - 1:n.end_lineno] = stmt.splitlines()
-    elif top: lines = _insert_top(lines, stmt.splitlines(), m)
-    else: lines += ([''] if lines and lines[-1].strip() else []) + stmt.splitlines()
+    new = stmt.split('\n')
+    if n: lines[n.lineno - 1:n.end_lineno] = new
+    elif top: lines = _insert_top(lines, new, m)
+    else: lines += ([''] if lines and lines[-1].strip() else []) + new
     return write_if_changed(p, '\n'.join(lines) + '\n')
 
 

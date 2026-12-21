@@ -25,156 +25,117 @@ def strip_ansi(source, term_queries:bool=False):
     return _ANSI_RE.sub("", _OSC_RE.sub("", source))
 
 
-def _htmlconverter(fg, bg, bold, underline, inverse):
-    "Return start and end tags for given foreground/background/bold/underline."
-    if (fg, bg, bold, underline, inverse) == (None, None, False, False, False): return "", ""
+class _AnsiState:
+    def __init__(self): self.reset()
 
-    classes,styles = [],[]
-    if inverse: fg, bg = bg, fg
-    if isinstance(fg, int): classes.append(_ANSI_COLORS[fg] + "-fg")
-    elif fg: styles.append("color: rgb({},{},{})".format(*fg))
-    elif inverse: classes.append("ansi-default-inverse-fg")
+    def reset(self):
+        self.fg = self.bg = None
+        self.bold = self.underline = self.inverse = False
 
-    if isinstance(bg, int): classes.append(_ANSI_COLORS[bg] + "-bg")
-    elif bg: styles.append("background-color: rgb({},{},{})".format(*bg))
-    elif inverse: classes.append("ansi-default-inverse-bg")
+    def is_default(self): return (self.fg, self.bg, self.bold, self.underline, self.inverse) == (None, None, False, False, False)
 
-    if bold: classes.append("ansi-bold")
-    if underline: classes.append("ansi-underline")
+    def resolved(self):
+        fg = self.fg + 8 if self.bold and self.fg in range(8) else self.fg
+        return (self.bg, fg) if self.inverse else (fg, self.bg)
 
-    starttag = "<span"
-    if classes: starttag += ' class="' + " ".join(classes) + '"'
-    if styles: starttag += ' style="' + "; ".join(styles) + '"'
-    starttag += ">"
-    return starttag, "</span>"
+    def apply(self, numbers):
+        for n in numbers:
+            if n == 0: self.reset()
+            elif n in (1, 5): self.bold = True
+            elif n == 4: self.underline = True
+            elif n == 7: self.inverse = True
+            elif n in (21, 22): self.bold = False
+            elif n == 24: self.underline = False
+            elif n == 27: self.inverse = False
+            elif 30 <= n <= 37: self.fg = n - 30
+            elif n in (38, 48):
+                try: color = _get_extended_color(numbers)
+                except (ValueError, StopIteration): break
+                if n == 38: self.fg = color
+                else: self.bg = color
+            elif n == 39: self.fg = None
+            elif 40 <= n <= 47: self.bg = n - 40
+            elif n == 49: self.bg = None
+            elif 90 <= n <= 97: self.fg = n - 90 + 8
+            elif 100 <= n <= 107: self.bg = n - 100 + 8
 
 
-def _latexconverter(fg, bg, bold, underline, inverse):
-    "Return start and end markup given foreground/background/bold/underline."
-    if (fg, bg, bold, underline, inverse) == (None, None, False, False, False): return "", ""
+def _htmlconverter(s):
+    "Return start and end tags for ANSI state `s`."
+    if s.is_default(): return "", ""
+    fg, bg = s.resolved()
+    classes, styles = [], []
+    for color, kind, prop in ((fg, "fg", "color"), (bg, "bg", "background-color")):
+        if isinstance(color, int): classes.append(f"{_ANSI_COLORS[color]}-{kind}")
+        elif color: styles.append(f"{prop}: rgb({color[0]},{color[1]},{color[2]})")
+        elif s.inverse: classes.append(f"ansi-default-inverse-{kind}")
+    if s.bold: classes.append("ansi-bold")
+    if s.underline: classes.append("ansi-underline")
+    attrs = []
+    if classes: attrs.append('class="' + " ".join(classes) + '"')
+    if styles: attrs.append('style="' + "; ".join(styles) + '"')
+    return ("<span " + " ".join(attrs) + ">" if attrs else "<span>"), "</span>"
+
+
+def _latexconverter(s):
+    "Return start and end markup for ANSI state `s`."
+    if s.is_default(): return "", ""
+    fg, bg = s.resolved()
     starttag, endtag = "", ""
-    if inverse: fg, bg = bg, fg
-    if isinstance(fg, int):
-        starttag += r"\textcolor{" + _ANSI_COLORS[fg] + "}{"
-        endtag = "}" + endtag
+    if isinstance(fg, int): starttag, endtag = rf"\textcolor{{{_ANSI_COLORS[fg]}}}{{", "}"
     elif fg:
         # See http://tex.stackexchange.com/a/291102/13684
-        starttag += r"\def\tcRGB{\textcolor[RGB]}\expandafter"
-        starttag += r"\tcRGB\expandafter{{\detokenize{{{},{},{}}}}}{{".format(*fg)
-        endtag = "}" + endtag
-    elif inverse:
-        starttag += r"\textcolor{ansi-default-inverse-fg}{"
-        endtag = "}" + endtag
+        starttag = r"\def\tcRGB{\textcolor[RGB]}\expandafter" + r"\tcRGB\expandafter{{\detokenize{{{},{},{}}}}}{{".format(*fg)
+        endtag = "}"
+    elif s.inverse: starttag, endtag = r"\textcolor{ansi-default-inverse-fg}{", "}"
 
-    if isinstance(bg, int):
-        starttag += r"\setlength{\fboxsep}{0pt}"
-        starttag += r"\colorbox{" + _ANSI_COLORS[bg] + "}{"
-        endtag = r"\strut}" + endtag
+    if isinstance(bg, int): starttag, endtag = starttag + r"\setlength{\fboxsep}{0pt}\colorbox{" + _ANSI_COLORS[bg] + "}{", r"\strut}" + endtag
     elif bg:
-        starttag += r"\setlength{\fboxsep}{0pt}"
         # See http://tex.stackexchange.com/a/291102/13684
-        starttag += r"\def\cbRGB{\colorbox[RGB]}\expandafter"
-        starttag += r"\cbRGB\expandafter{{\detokenize{{{},{},{}}}}}{{".format(*bg)
+        starttag += r"\setlength{\fboxsep}{0pt}\def\cbRGB{\colorbox[RGB]}\expandafter" + r"\cbRGB\expandafter{{\detokenize{{{},{},{}}}}}{{".format(*bg)
         endtag = r"\strut}" + endtag
-    elif inverse:
-        starttag += r"\setlength{\fboxsep}{0pt}"
-        starttag += r"\colorbox{ansi-default-inverse-bg}{"
-        endtag = r"\strut}" + endtag
+    elif s.inverse: starttag, endtag = starttag + r"\setlength{\fboxsep}{0pt}\colorbox{ansi-default-inverse-bg}{", r"\strut}" + endtag
 
-    if bold:
-        starttag += r"\textbf{"
-        endtag = "}" + endtag
-
-    if underline:
-        starttag += r"\underline{"
-        endtag = "}" + endtag
-
+    if s.bold: starttag, endtag = starttag + r"\textbf{", "}" + endtag
+    if s.underline: starttag, endtag = starttag + r"\underline{", "}" + endtag
     return starttag, endtag
 
 
 def _get_extended_color(numbers):
-    if not numbers: raise ValueError()
-    n = numbers.pop(0)
-    if n == 2 and len(numbers) >= 3:
-        # 24-bit RGB
-        r = numbers.pop(0)
-        g = numbers.pop(0)
-        b = numbers.pop(0)
-        if not all(0 <= c <= 255 for c in (r, g, b)): raise ValueError()
-    elif n == 5 and len(numbers) >= 1:
-        # 256 colors
-        idx = numbers.pop(0)
-        if idx < 0: raise ValueError()
-        # 16 default terminal colors
-        if idx < 16: return idx
-        if idx < 232:
-            # 6x6x6 color cube, see http://stackoverflow.com/a/27165165/500098
-            r = (idx - 16) // 36
-            r = 55 + r * 40 if r > 0 else 0
-            g = ((idx - 16) % 36) // 6
-            g = 55 + g * 40 if g > 0 else 0
-            b = (idx - 16) % 6
-            b = 55 + b * 40 if b > 0 else 0
-        # grayscale, see http://stackoverflow.com/a/27165165/500098
-        elif idx < 256: r = g = b = (idx - 232) * 10 + 8
-        else: raise ValueError()
-    else: raise ValueError()
-    return r, g, b
+    mode = next(numbers)
+    if mode == 2:
+        rgb = next(numbers), next(numbers), next(numbers)
+        if not all(0 <= c <= 255 for c in rgb): raise ValueError()
+        return rgb
+    if mode != 5: raise ValueError()
+    idx = next(numbers)
+    if not 0 <= idx < 256: raise ValueError()
+    if idx < 16: return idx
+    if idx >= 232: return ((idx-232)*10+8,)*3  # grayscale
+    # 6x6x6 color cube
+    r,gb = divmod(idx-16, 36)
+    g,b = divmod(gb, 6)
+    levels = (0, 95, 135, 175, 215, 255)
+    return levels[r], levels[g], levels[b]
 
 
-# chkstyle: ignore
 def _ansi2anything(text, converter):
     "Convert ANSI colors to HTML or LaTeX."
-    fg, bg = None, None
-    bold, underline, inverse = False, False, False
-    numbers,out = [],[]
+    state, out, pos = _AnsiState(), [], 0
+    def write(chunk):
+        if not chunk: return
+        start, end = converter(state)
+        out.extend((start, chunk, end))
 
-    while text:
-        m = _ANSI_RE.search(text)
-        if m:
-            if m.group(2) == "m":
-                # Empty code is same as code 0
-                try: numbers = [int(n) if n else 0 for n in m.group(1).split(";")]
-                except ValueError: pass  # Invalid color specification
-            else: pass  # Not a color code
-            chunk, text = text[: m.start()], text[m.end() :]
-        else: chunk, text = text, ""
-
-        if chunk:
-            starttag, endtag = converter(
-                fg + 8 if bold and fg in range(8) else fg,  # type:ignore[operator]
-                bg, bold, underline, inverse)
-            out.append(starttag)
-            out.append(chunk)
-            out.append(endtag)
-
-        while numbers:
-            n = numbers.pop(0)
-            if n == 0:
-                # Code 0 (same as empty code): reset everything
-                fg = bg = None
-                bold = underline = inverse = False
-            elif n == 1: bold = True
-            elif n == 4: underline = True
-            # Code 5: blinking
-            elif n == 5: bold = True
-            elif n == 7: inverse = True
-            elif n in (21, 22): bold = False
-            elif n == 24: underline = False
-            elif n == 27: inverse = False
-            elif 30 <= n <= 37: fg = n - 30
-            elif n == 38:
-                try: fg = _get_extended_color(numbers)
-                except ValueError: numbers.clear()
-            elif n == 39: fg = None
-            elif 40 <= n <= 47: bg = n - 40
-            elif n == 48:
-                try: bg = _get_extended_color(numbers)
-                except ValueError: numbers.clear()
-            elif n == 49: bg = None
-            elif 90 <= n <= 97: fg = n - 90 + 8
-            elif 100 <= n <= 107: bg = n - 100 + 8
-            else: pass  # Unknown codes are ignored
+    for m in _ANSI_RE.finditer(text):
+        write(text[pos:m.start()])
+        pos = m.end()
+        if m[2] != 'm': continue
+        # Validate the whole sequence before applying any codes.
+        try: numbers = iter([int(n or 0) for n in m[1].split(';')])
+        except ValueError: continue
+        state.apply(numbers)
+    write(text[pos:])
     return "".join(out)
 
 

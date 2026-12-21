@@ -9,7 +9,7 @@ Here are some tips on using fastcore:
 - Add methods to existing classes, including built-ins, with the `@patch` decorator instead of subclassing.
 - In `__init__` methods, call `store_attr()` to set multiple attributes at once instead of assigning each one.
 - Apply the `delegates` decorator to show a function's real parameters in place of `**kwargs`, for IDEs and generated documentation.
-- Use fastcore's versions of `ThreadPoolExecutor` and `ProcessPoolExecutor` for simpler concurrent processing.
+- Use `parallel` to apply a function to many items in a process or thread pool. For individual futures, use `concurrent.futures`.
 - Prefer fastcore's test functions, such as `test_eq`, `test_ne` and `test_close`, for assertions that read clearly and give informative failures.
 - fastcore extends `pathlib.Path` with methods such as `ls()` and `read_json()`.
 - Convert between dictionaries and objects with attribute access using `dict2obj` and `obj2dict`.

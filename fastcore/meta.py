@@ -101,33 +101,25 @@ def anno_dict(f):
     return {k:empty2none(v) for k,v in getattr(f, '__annotations__', {}).items()}
 
 # %% #3329b204
-def _mk_param(n,d=None): return inspect.Parameter(n, inspect.Parameter.KEYWORD_ONLY, default=d)
+def _use_kwargs(defaults, keep):
+    def _f(f):
+        sig = inspect.signature(f)
+        sigd = dict(sig.parameters)
+        if not keep: sigd.pop('kwargs')
+        sigd.update({n:Parameter(n, Parameter.KEYWORD_ONLY, default=d) for n,d in defaults.items() if n not in sigd})
+        f.__signature__ = sig.replace(parameters=kindsort(sigd.values()))
+        return f
+    return _f
 
 # %% #96f39b59
 def use_kwargs_dict(keep=False, **kwargs):
     "Decorator: replace `**kwargs` in signature with params from `kwargs`"
-    def _f(f):
-        sig = inspect.signature(f)
-        sigd = dict(sig.parameters)
-        if not keep: sigd.pop('kwargs')
-        s2 = {n:_mk_param(n,d) for n,d in kwargs.items() if n not in sigd}
-        sigd.update(s2)
-        f.__signature__ = sig.replace(parameters=kindsort(sigd.values()))
-        return f
-    return _f
+    return _use_kwargs(kwargs, keep)
 
 # %% #54c888f3
 def use_kwargs(names, keep=False):
     "Decorator: replace `**kwargs` in signature with `names` params"
-    def _f(f):
-        sig = inspect.signature(f)
-        sigd = dict(sig.parameters)
-        if not keep: sigd.pop('kwargs')
-        s2 = {n:_mk_param(n) for n in names if n not in sigd}
-        sigd.update(s2)
-        f.__signature__ = sig.replace(parameters=kindsort(sigd.values()))
-        return f
-    return _f
+    return _use_kwargs(dict.fromkeys(names), keep)
 
 # %% #90afe67f
 def _del_funcs(
@@ -166,7 +158,7 @@ def delegates(
         if hasattr(from_f,'__delwrap__'): return f
         sig = inspect.signature(from_f)
         s2 = _del_params(to_f, sig, but, sort_args)
-        anno = {k:v for k,v in getattr(to_f, "__annotations__", {}).items() if k not in sig.parameters and k not in but}
+        anno = {k:v for k,v in getattr(to_f, "__annotations__", {}).items() if k in s2}
         from_f.__signature__ = sig_with_params(sig, remove=None if keep else 'kwargs', **s2)
         from_f.__delwraps__ = getattr(from_f, '__delwraps__', ()) + (to_f,)
         if not keep: from_f.__delwrap__ = to_f
@@ -182,19 +174,15 @@ def method(f):
     return MethodType(f, 1)
 
 # %% #3aad059d
-def delegated(
-    to:FunctionType=None, # Delegatee
-    keep=False, # Keep `kwargs` in decorated function?
-    but:list=None, # Exclude these parameters from signature (list, or comma-separated str)
-    sort_args=False # Sort arguments alphabetically, doesn't work with call_parse
-):
+@delegates(delegates)
+def delegated(to:FunctionType=None, **kwargs):
     "Like `delegates` but also populates delegated default kwargs at call time"
-    if isinstance(but,str) or but is None: but = re.split(', *', but or '')
     def _f(f):
-        to_f,from_f = _del_funcs(to, f)
-        dp = _del_params(to_f, inspect.signature(from_f), but, sort_args)
-        f = delegates(to, keep=keep, but=but, sort_args=sort_args)(f)
-        dflts = {k:v.default for k,v in dp.items()}
+        _,from_f = _del_funcs(to, f)
+        orig = set(inspect.signature(from_f).parameters)
+        f = delegates(to, **kwargs)(f)
+        dflts = {k:v.default for k,v in inspect.signature(from_f).parameters.items()
+            if k not in orig and v.default != Parameter.empty}
         @wraps(f)
         def _inner(*args, **kwargs):
             for k,v in dflts.items():

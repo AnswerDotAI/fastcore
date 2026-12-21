@@ -122,50 +122,38 @@ def qual_name(obj):
     return get_name(obj)
 
 # %% #91c0d15f
-def _parses(s):
-    "Parse source of function, method, or dataclass `s`"
-    try: return parse(dedent(get_source(s) or ''))
+def _source_def(s):
+    "Source text and its single definition, if any"
+    try:
+        src = get_source(s) or ''
+        body = parse(dedent(src)).body
     except SyntaxError:
         if isinstance(s,str): raise
-        return parse('')   # a live object whose source line does not parse alone, such as a lambda inside a call: no docments
+        return '', None  # A live lambda inside a call may not parse on its own
+    return src, body[0] if len(body)==1 else None
 
-def _tokens(s):
-    "Tokenize Python code in string or function object `s`"
-    s = get_source(s)
-    if not s: return []
-    return tokenize(BytesIO(s.encode('utf-8')).readline)
-
-_clean_re = re.compile(r'^\s*#(.*)\s*$')
-def _clean_comment(s):
-    res = _clean_re.findall(s)
-    return res[0] if res else None
+def _comments(src):
+    tokens = tokenize(BytesIO(src.encode()).readline)
+    return {t.start[0]:t.string[1:] for t in tokens if t.type==COMMENT}
 
 # %% #448097bb
-def _param_locs(s, returns=True, args_kwargs=False):
+def _param_locs(defn, returns, args_kwargs):
     "`dict` of parameter line numbers to names"
-    body = (s if isinstance(s, ast.Module) else _parses(s)).body
-    if len(body)==1:
-        defn = body[0]
-        if isinstance(defn, (FunctionDef, AsyncFunctionDef)):
-            res = {arg.lineno:arg.arg for arg in [*defn.args.posonlyargs, *defn.args.args]}
-            # Add *args if present
-            if defn.args.vararg: res[defn.args.vararg.lineno] = defn.args.vararg.arg
-            # Add keyword-only args
-            res.update({arg.lineno:arg.arg for arg in defn.args.kwonlyargs})
-            # Add **kwargs if present
-            if defn.args.kwarg and args_kwargs: res[defn.args.kwarg.lineno] = defn.args.kwarg.arg
-            if returns and defn.returns: res[defn.returns.lineno] = 'return'
-            return res
-        elif isinstance(defn, ast.ClassDef):
-            res = {arg.lineno:arg.target.id for arg in defn.body if isinstance(arg, AnnAssign) and isinstance(arg.target, ast.Name)}
-            return res
-    return None
+    if isinstance(defn, ast.ClassDef):
+        return {a.lineno:a.target.id for a in defn.body if isinstance(a, AnnAssign) and isinstance(a.target, ast.Name)}
+    if not isinstance(defn, (FunctionDef, AsyncFunctionDef)): return {}
+    a = defn.args
+    args = [*a.posonlyargs, *a.args, a.vararg, *a.kwonlyargs]
+    if args_kwargs: args.append(a.kwarg)
+    res = {arg.lineno:arg.arg for arg in args if arg}
+    if returns and defn.returns: res[defn.returns.lineno] = 'return'
+    return res
 
 # %% #93930c1f
 empty = Parameter.empty
 
 # %% #6434e80e
-def _get_comment(line, arg, comments, parms, start=0):
+def _get_comment(line, comments, parms, start=0):
     if line in comments: return comments[line].strip()
     line -= 1
     res = []
@@ -197,14 +185,13 @@ def _docment_srcs(s):
 # %% #dcd1bab9
 def _merge_comments(srcs, returns=True, args_kwargs=False):
     docs = {}
-    for src in listify(srcs):
-        tree = _parses(src)
-        params = _param_locs(tree, returns=returns, args_kwargs=args_kwargs)
+    for obj in listify(srcs):
+        src,defn = _source_def(obj)
+        params = _param_locs(defn, returns, args_kwargs)
         if not params: continue
-        start = tree.body[0].lineno
-        comments = {o.start[0]:_clean_comment(o.string) for o in _tokens(src) if o.type==COMMENT}
+        comments = _comments(src)
         for line,name in params.items():
-            if docs.get(name) is None: docs[name] = _get_comment(line, name, comments, params, start)
+            if docs.get(name) is None: docs[name] = _get_comment(line, comments, params, defn.lineno)
     return docs
 
 # %% #2e865627
@@ -448,10 +435,10 @@ def __str__(self:DocmentText):
     is_inst = _callable_instance(o)
     async_ = inspect.iscoroutinefunction(o) or (is_inst and inspect.iscoroutinefunction(o.__call__))
     prefix = 'async def' if async_ else 'def'
+    params = self.params
+    if not params and (sig := _clean_text_sig(o)): return f"{prefix} {sig}{docstr}"
     nm = f'{type(o).__name__}.__call__' if is_inst and not hasattr(o, '__name__') else get_name(o)
-    if (sig := _clean_text_sig(o)) and not self.params: sig_str = f"{prefix} {sig}"
-    else: sig_str = _fmt_sig(nm, self.params, self._ret_str, self.maxline, prefix=prefix)
-    return sig_str + docstr
+    return _fmt_sig(nm, params, self._ret_str, self.maxline, prefix=prefix) + docstr
 
 DocmentText.__repr__ = DocmentText.__str__
 
@@ -479,10 +466,6 @@ def _unwrap_sym(sym):
     if not hasattr(sym, '__signature__'): sym = getattr(sym, '__wrapped__', sym)
     return (sym.fget or sym.fset or sym) if isinstance(sym, property) else sym
 
-def _fullname(o):
-    module,name = getattr(o, "__module__", None),qual_name(o)
-    return name if module is None or module in ('__main__','builtins') else module + '.' + name
-
 def can_render(sym):
     "Check if `sym` has a renderable signature"
     sym = _unwrap_sym(sym)
@@ -497,7 +480,10 @@ class ShowDocRenderer:
         "Show documentation for `sym`"
         sym = _unwrap_sym(sym)
         store_attr()
-        self.nm = name or qual_name(sym)
+        nm = qual_name(sym)
+        module = getattr(sym, '__module__', None)
+        self.nm = name or nm
+        self.fn = nm if module in (None, '__main__', 'builtins') else f'{module}.{nm}'
         self.isfunc = inspect.isfunction(sym)
         try: self.sig = signature(sym, eval_str=True)
         except NameError: self.sig = signature(sym, eval_str=False)
@@ -507,7 +493,6 @@ class ShowDocRenderer:
             warnings.warn(f'docments unavailable for {self.nm}: {type(e).__name__}: {e}')
             self.dm = f'{self.nm}{self.sig or "(...)"}'
         self.docs = _docstring(sym, self.dm.dm if isinstance(self.dm, DocmentText) else {})
-        self.fn = _fullname(sym)
 
     __repr__ = basic_repr()
 

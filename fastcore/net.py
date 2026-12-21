@@ -12,7 +12,7 @@ Docs: https://fastcore.fast.ai/net.md"""
 __all__ = ['url_default_headers', 'ExceptionsHTTP', 'urlquote', 'urlwrap', 'urlopener', 'HTTP4xxClientError',
            'HTTP5xxServerError', 'urlopen', 'urlread', 'urljson', 'urlclean', 'urlretrieve', 'urldest', 'urlsave',
            'urlvalid', 'uds_url', 'split_uds_url', 'norm_uds_url', 'start_server', 'start_client', 'tobytes',
-           'http_response', 'recv_once', 'waitfor', 'waitfor_async', 'is_port_free', 'free_port', 'wait_port_free',
+           'http_response', 'recv_once', 'waitfor', 'is_port_free', 'free_port', 'wait_port_free',
            'wait_port_free_async', 'can_connect', 'wait_port', 'wait_port_async', 'HTTP400BadRequestError',
            'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError', 'HTTP403ForbiddenError', 'HTTP404NotFoundError',
            'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError', 'HTTP407ProxyAuthRequiredError',
@@ -31,9 +31,10 @@ __all__ = ['url_default_headers', 'ExceptionsHTTP', 'urlquote', 'urlwrap', 'urlo
 # %% #05c808e7
 from .utils import *
 from .parallel import *
+from .meta import delegates
 
 import json,urllib,contextlib,tempfile
-import socket,urllib.request,asyncio,time,inspect
+import socket,urllib.request,asyncio,time
 from urllib.request import Request
 from urllib.error import HTTPError,ContentTooShortError
 from urllib.parse import urlencode,urlparse,urlunparse,urlsplit,urlunsplit,quote,unquote
@@ -136,18 +137,20 @@ def urlopen(url, data=None, headers=None, timeout=None, **kwargs):
         raise _http_exc(e) from None
 
 # %% #fa6a4dfe
-def urlread(url, data=None, headers=None, decode=True, return_json=False, return_headers=False, timeout=None, **kwargs):
+@delegates(urlopen, keep=True)
+def urlread(url, decode=True, return_json=False, return_headers=False, **kwargs):
     "Retrieve `url`, using `data` dict or `kwargs` to `POST` if present"
-    with urlopen(url, data=data, headers=headers, timeout=timeout, **kwargs) as u: res,hdrs = u.read(),u.headers
+    with urlopen(url, **kwargs) as u: res,hdrs = u.read(),u.headers
 
     if decode: res = res.decode()
     if return_json: res = loads(res)
     return (res,dict(hdrs)) if return_headers else res
 
 # %% #e066986d
-def urljson(url, data=None, headers=None, timeout=None):
+@delegates(urlopen)
+def urljson(url, **kwargs):
     "Retrieve `url` and decode json"
-    res = urlread(url, data=data, headers=headers, timeout=timeout)
+    res = urlread(url, **kwargs)
     return json.loads(res) if res else {}
 
 # %% #3e3afd8c
@@ -156,9 +159,10 @@ def urlclean(url):
     return urlunparse(urlparse(str(url))[:3]+('','',''))
 
 # %% #0a5565b3
-def urlretrieve(url, filename=None, reporthook=None, data=None, headers=None, timeout=None):
+@delegates(urlopen)
+def urlretrieve(url, filename=None, reporthook=None, **kwargs):
     "Same as `urllib.request.urlretrieve` but also works with `Request` objects"
-    with contextlib.closing(urlopen(url, data, headers=headers, timeout=timeout)) as fp:
+    with contextlib.closing(urlopen(url, **kwargs)) as fp:
         headers = fp.info()
         tfp = open(filename, 'wb') if filename else tempfile.NamedTemporaryFile(delete=False)
         filename = filename or tfp.name
@@ -182,11 +186,12 @@ def urldest(url, dest=None):
     return dest/name if dest.is_dir() else dest
 
 # %% #996a44ea
-def urlsave(url, dest=None, reporthook=None, headers=None, timeout=None):
+@delegates(urlretrieve, but=['filename', 'data'])
+def urlsave(url, dest=None, **kwargs):
     "Retrieve `url` and save based on its name"
     dest = urldest(url, dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    nm,msg = urlretrieve(url, dest, reporthook, headers=headers, timeout=timeout)
+    nm,msg = urlretrieve(url, dest, **kwargs)
     return nm
 
 # %% #1e60598f
@@ -279,16 +284,6 @@ def waitfor(f, timeout=20, msg=None, delay=0.1):
         if time.monotonic()>end: raise TimeoutError(msg or f"Timeout after {timeout}s")
         time.sleep(min(delay, max(end-time.monotonic(), 0)))
 
-async def waitfor_async(f, timeout=20, msg=None, delay=0.1):
-    "Async version of `waitfor`; `f` may be sync or async"
-    end = time.monotonic()+timeout
-    while True:
-        res = f()
-        if inspect.isawaitable(res): res = await res
-        if res: return
-        if time.monotonic()>end: raise TimeoutError(msg or f"Timeout after {timeout}s")
-        await asyncio.sleep(min(delay, max(end-time.monotonic(), 0)))
-
 # %% #38a94895
 def is_port_free(port, host='localhost'):
     "Is `port` free on `host`?"
@@ -315,7 +310,7 @@ def wait_port_free(port, host='localhost', max_wait=20):
 
 async def wait_port_free_async(port, host='localhost', max_wait=20):
     "Async wait for `port` to be free on `host`"
-    await waitfor_async(partial(is_port_free, port, host), max_wait, f"Port {host}:{port} not free after {max_wait}s")
+    await wait_until(partial(is_port_free, port, host), f"port {host}:{port} to be free", timeout=max_wait, sleep=0.1)
 
 # %% #b9fd7b3f
 def can_connect(
@@ -342,7 +337,13 @@ async def _can_connect_async(port, host, timeout):
     return True
 
 # %% #ea718e17
-def _port_wait(port, host, max_wait, proc, fn):
+def _port_wait(
+    port:int|str|Path, # TCP port number or Unix domain socket path
+    fn,
+    host:str='localhost', # Hostname for TCP ports (ignored for Unix sockets)
+    max_wait:float=20, # Maximum seconds to wait before raising `TimeoutError`
+    proc=None, # Optional `subprocess.Popen` or `asyncio.subprocess.Process` to fail fast if it exits
+):
     end = time.monotonic() + max_wait
     lbl = f"Port {host}:{port}" if isinstance(port, int) else f"Socket {port}"
     def _ready():
@@ -350,24 +351,16 @@ def _port_wait(port, host, max_wait, proc, fn):
             rc = proc.poll() if hasattr(proc, 'poll') else proc.returncode
             if rc is not None: raise RuntimeError(f"Process exited early with status {rc}")
         return fn(port, host, max(min(end-time.monotonic(), 1.0), 0.001))
-    return _ready, f"{lbl} not ready after {max_wait}s"
+    return _ready, f"{lbl} not ready after {max_wait}s", max_wait
 
-def wait_port(
-    port:int|str|Path, # TCP port number or Unix domain socket path
-    host:str='localhost', # Hostname for TCP ports (ignored for Unix sockets)
-    max_wait:float=20, # Maximum seconds to wait before raising `TimeoutError`
-    proc=None, # Optional `subprocess.Popen` or `asyncio.subprocess.Process` to fail fast if it exits
-):
+@delegates(_port_wait, but=['fn'])
+def wait_port(port:int|str|Path, **kwargs):
     "Wait for `port` on `host` (or Unix socket `port`) to accept connections"
-    f,msg = _port_wait(port, host, max_wait, proc, can_connect)
+    f,msg,max_wait = _port_wait(port, can_connect, **kwargs)
     waitfor(f, max_wait, msg, delay=0.05)
 
-async def wait_port_async(
-    port:int|str|Path, # TCP port number or Unix domain socket path
-    host:str='localhost', # Hostname for TCP ports (ignored for Unix sockets)
-    max_wait:float=20, # Maximum seconds to wait before raising `TimeoutError`
-    proc=None, # Optional `subprocess.Popen` or `asyncio.subprocess.Process` to fail fast if it exits
-):
+@delegates(_port_wait, but=['fn'])
+async def wait_port_async(port:int|str|Path, **kwargs):
     "Async wait for `port` on `host` (or Unix socket `port`) to accept connections"
-    f,msg = _port_wait(port, host, max_wait, proc, _can_connect_async)
-    await waitfor_async(f, max_wait, msg, delay=0.05)
+    f,msg,max_wait = _port_wait(port, _can_connect_async, **kwargs)
+    await wait_until(f, msg, timeout=max_wait, sleep=0.05)

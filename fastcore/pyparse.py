@@ -150,19 +150,21 @@ def _target_names(node):
 
 _PATCH_MODS = 'fastcore', 'fastcore.basics', 'fastcore.utils'
 
-def _is_patch_deco(d):
-    return ((isinstance(fn := getattr(d, 'func', d), ast.Name) or (isinstance(fn, ast.Attribute) and ast.unparse(fn.value) in _PATCH_MODS))
-        and ((decor_id(d) == 'patch' and not getattr(d, 'args', ())) or (decor_id(d) == 'patch_to' and isinstance(d, ast.Call))))
-
 def patch_targets(
     o # `PyDef` or AST node to inspect
 )->list[str]:
     "Target class names for a `@patch` or `@patch_to` function, or `[]`"
     node = o.node if isinstance(o, PyDef) else o
     if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)): return []
-    if not (d := first(d for d in node.decorator_list if _is_patch_deco(d))): return []
-    if decor_id(d) == 'patch':
-        args = node.args.posonlyargs or node.args.args
-        arg = args[0].annotation if args else None
-    else: arg = d.args[0] if d.args else first(k.value for k in d.keywords if k.arg == 'cls')
-    return _target_names(arg) if arg else []
+    for d in node.decorator_list:
+        fn = getattr(d, 'func', d)
+        if isinstance(fn, ast.Attribute) and ast.unparse(fn.value) not in _PATCH_MODS: continue
+        name = decor_id(d)
+        if name=='patch' and not getattr(d, 'args', ()):
+            args = node.args.posonlyargs or node.args.args
+            arg = args[0].annotation if args else None
+        elif name=='patch_to' and isinstance(d, ast.Call):
+            arg = d.args[0] if d.args else first(k.value for k in d.keywords if k.arg=='cls')
+        else: continue
+        return _target_names(arg) if arg else []
+    return []

@@ -64,6 +64,7 @@ __all__ = ['UNSET', 'spark_chars', 'walk_join', 'walk', 'exttypes', 'globtastic'
 from .imports import *
 from .foundation import *
 from .basics import *
+from .meta import delegates
 from .ansi import strip_ansi
 
 from importlib import import_module
@@ -129,11 +130,10 @@ def exttypes(types):
     return typs.flatmap(lambda x: _exttypes.get(x, [x]))
 
 # %% #4fef7fef
+@delegates(walk, but=['keep_file', 'keep_folder', 'skip_folder'])
 def globtastic(
     path:Path|str='.', # path to start searching
     recursive:bool=True, # search subfolders
-    maxdepth:int=None, # max depth to descend (1=just immediate contents; None=unlimited)
-    symlinks:bool=True, # follow symlinks?
     file_glob:str=None, # Only include files matching glob
     file_re:str=None, # Only include files matching regex
     path_glob:str=None, # Only include files whose full paths match glob (wildcards match separators)
@@ -142,11 +142,9 @@ def globtastic(
     skip_file_glob:str=None, # Skip files matching glob
     skip_file_re:str=None, # Skip files matching regex
     skip_folder_re:str=None, # Skip folders matching regex,
-    func:callable=walk_join, # function to apply to each matched file
-    ret_folders:bool=False, # return folders, not just files
-    sort:bool=True, # sort files by name within each folder
     types:str|list=None,  # list or comma-separated str of ext types from: py, js, java, c, cpp, rb, r, ex, sh, web, doc, cfg
     exts:str|list=None, # list or comma-separated str of exts to include
+    **kwargs
 )->L: # Paths to matched files
     "A more powerful `glob`, including regex matches, symlink handling, and skip parameters"
     from fnmatch import fnmatch
@@ -170,11 +168,10 @@ def globtastic(
             not skip_file_re or not skip_file_re.search(name))
     def _keep_folder(root, name): return not folder_re or folder_re.search(os.path.join(root,name))
     def _skip_folder(root, name): return skip_folder_re and skip_folder_re.search(name)
-    return L(walk(path, symlinks=symlinks, maxdepth=maxdepth, keep_file=_keep_file, keep_folder=_keep_folder,
-        skip_folder=_skip_folder, func=func, ret_folders=ret_folders, sort=sort))
+    return L(walk(path, keep_file=_keep_file, keep_folder=_keep_folder, skip_folder=_skip_folder, **kwargs))
 
 # %% #827b4914
-@fdelegates(globtastic)
+@delegates(globtastic)
 def pglob(
     path:Path|str='.', # path to start searching
     func:callable=Path, # function to apply to each matched file
@@ -441,35 +438,27 @@ def parse_env(s:str=None, fn:Union[str,Path]=None) -> dict:
     return dict(_f(o.strip()) for o in s.splitlines() if o.strip() and not re.match(r'\s*#', o))
 
 # %% #963dd315
-def _replace_node(code, old_node, new_node):
-    "Replace `old_node` in source `code` with `new_node`."
-    import ast
-    lines, lnum = code.splitlines(), old_node.lineno
-    indent = ' ' * (len(lines[lnum-1]) - len(lines[lnum-1].lstrip()))
-    lines[lnum-1:old_node.end_lineno] = [indent + line for line in ast.unparse(new_node).splitlines()]
-    return '\n'.join(lines)
-
-def _expand_import(tree, node, mod, existing):
-    "Create expanded import `node` in `tree` from wildcard import of `mod`."
-    import ast
-    mod_all = getattr(mod, '__all__', None)
-    available = set(mod_all) if mod_all is not None else set(dir(mod))
-    used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in available} - existing
-    if not used: return node
-    return ast.ImportFrom(module=node.module, names=[ast.alias(name=n, asname=None) for n in sorted(used)], level=node.level)
+def _expand_import(mod, names):
+    exports = getattr(mod, '__all__', None)
+    used = names.intersection(dir(mod) if exports is None else exports)
+    return ', '.join(sorted(used)) or '*'
 
 # %% #d030f939
 def expand_wildcards(code):
     "Expand all wildcard imports in the given code string."
-    import ast,importlib
-    tree, existing = ast.parse(code), set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.names[0].name != '*': existing.update(n.name for n in node.names)
+    import ast
+    from fastcore.pyparse import PySource
+    from fastcore.tools import replace_spans
+    src = PySource(code)
+    names, existing, stars = set(), set(), []
+    for node in ast.walk(ast.parse(code)):
+        if isinstance(node, ast.Name): names.add(node.id)
         elif isinstance(node, ast.Import): existing.update(n.name.split('.')[0] for n in node.names)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and any(n.name == '*' for n in node.names):
-            code = _replace_node(code, node, _expand_import(tree, node, importlib.import_module(node.module), existing))
-    return code
+        elif isinstance(node, ast.ImportFrom):
+            if node.names[0].name == '*': stars.append((src.span(node.names[0]), node.module))
+            else: existing.update(n.name for n in node.names)
+    names -= existing
+    return replace_spans(code, ((span, _expand_import(import_module(mod), names)) for span,mod in stars))
 
 # %% #15c2b62c
 def _keep_sgid(d):
@@ -479,7 +468,14 @@ def _keep_sgid(d):
         os.chmod(d, stat.S_IMODE(st.st_mode) | stat.S_ISGID)
 
 @patch
-def mkdir_perms(self:Path, mode=0o777, parents=False, exist_ok=False, uid=-1, gid=-1):
+def mkdir_perms(
+    self:Path,
+    mode=0o777,         # Mode integer or callable(parent) -> mode for newly created dirs
+    parents:bool=False, # Create missing parent directories too?
+    exist_ok:bool=False,# Succeed when `self` already exists as a directory?
+    uid:int=-1,         # Optional owner UID for `os.chown`
+    gid:int=-1,         # Optional group GID for `os.chown`
+):
     "Create directory like Path.mkdir, optionally setting uid/gid or per-dir mode on newly created dirs"
     if self.exists() and (not exist_ok or not self.is_dir()): raise FileExistsError(self)
     todo,p = [],self
@@ -510,15 +506,15 @@ def private_mode(
     return (0o2750 if shared else 0o700) if is_dir else (0o640 if shared else 0o600)
 
 # %% #99e66980
+@delegates(Path.mkdir_perms, but=['mode'])
 def mkdir_private(
     path:Path|str,      # Directory to create
-    parents:bool=True,  # Create missing parent directories too?
-    exist_ok:bool=True, # Succeed when `path` already exists as a directory?
-    uid:int=-1,         # Optional owner UID for `os.chown`
-    gid:int=-1,         # Optional group GID for `os.chown`
+    parents:bool=True,
+    exist_ok:bool=True,
+    **kwargs
 ) -> Path:
     "Create directory `path`, applying `private_mode` to each newly created directory."
-    return Path(path).mkdir_perms(lambda p: private_mode(p, is_dir=True), parents=parents, exist_ok=exist_ok, uid=uid, gid=gid)
+    return Path(path).mkdir_perms(lambda p: private_mode(p, is_dir=True), parents=parents, exist_ok=exist_ok, **kwargs)
 
 # %% #832397a3
 def _open_private(parent, mode, perms, **kwargs):
@@ -800,9 +796,10 @@ def dumps_toml(
 
 # %% #d8307dfe
 @patch
-def write_toml(self:Path, data, encoding='utf-8', errors=None, mode=511, uid=-1, gid=-1):
+@delegates(Path.mk_write)
+def write_toml(self:Path, data, encoding='utf-8', **kwargs):
     "Same as `dumps_toml` followed by `mk_write`"
-    self.mk_write(dumps_toml(data), encoding, errors, mode, uid, gid)
+    self.mk_write(dumps_toml(data), encoding=encoding, **kwargs)
 
 # %% #6412e8ed
 def write_if_changed(
@@ -1048,7 +1045,7 @@ def get_source_link(func):
 spark_chars = '▁▂▃▅▆▇'
 
 # %% #a6371687
-def _ceil(x, lim=None): return x if (not lim or x <= lim) else lim
+def _ceil(x, lim): return x if (not lim or x <= lim) else lim
 
 def _sparkchar(x, mn, mx, incr, empty_zero):
     if x is None or (empty_zero and not x): return ' '
@@ -1209,7 +1206,7 @@ def fenced(text:str, info:str='', ch:str='`')->str:
     return f'{fence}{info}\n{body}\n{fence}'
 
 # %% #f32b2b03
-def _fence_match(line:str, chs:str='`~'):
+def _fence_match(line:str, chs:str):
     "Match a CommonMark fence line (<=3 leading spaces, 3+ repeated `chs`), returning `(fence, rest)` or `None`"
     t = line.rstrip('\r\n')
     s = t.lstrip(' ')

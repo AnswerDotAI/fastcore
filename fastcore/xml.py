@@ -187,7 +187,7 @@ _ws_significant = {'pre', 'code', 'textarea', 'script'}
 # %% #db55801a
 def _is_ft(o): return isinstance(o, (list, tuple, L, FT)) or hasattr(o, '__ft__')
 
-def _to_xml(elm, lvl=0, indent=True, do_escape=True):
+def _to_xml(elm, lvl, indent, do_escape):
     "Convert `FT` element tree into an XML string"
     esc_fn = _escape if do_escape else _noescape
     if hasattr(elm, '__ft__'): elm = elm.__ft__()

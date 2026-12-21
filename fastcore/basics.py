@@ -40,25 +40,25 @@ Docs: https://fastcore.fast.ai/basics.md"""
 # %% auto #0
 __all__ = ['defaults', 'null', 'num_methods', 'rnum_methods', 'inum_methods', 'arg0', 'arg1', 'arg2', 'arg3', 'arg4', 'Self',
            'type_map', 'ifnone', 'req', 'maybe_attr', 'basic_repr', 'BasicRepr', 'is_array', 'listify', 'tuplify',
-           'true', 'NullType', 'tonull', 'get_class', 'mk_class', 'wrap_class', 'ignore_exceptions', 'exec_local',
-           'risinstance', 'ver2tuple', 'Inf', 'in_', 'ret_true', 'ret_false', 'stop', 'gen', 'chunked', 'otherwise',
-           'custom_dir', 'adict', 'AttrDict', 'AttrDictDefault', 'NS', 'eval_type', 'type_hints', 'annotations',
-           'anno_ret', 'signature_ex', 'union2tuple', 'argnames', 'with_cast', 'store_attr', 'init_args', 'attrdict',
-           'properties', 'id_words', 'to_camel', 'to_pascal', 'to_kebab', 'to_snake', 'camel2words', 'camel2snake',
-           'snake2camel', 'humanize', 'class2attr', 'getcallable', 'getattrs', 'hasattrs', 'setattrs', 'try_attrs',
-           'DepProp', 'GetAttrBase', 'GetAttr', 'delegate_attr', 'ShowPrint', 'Int', 'Str', 'Float', 'partition',
-           'partition_dict', 'flatten', 'concat', 'strcat', 'detuplify', 'replicate', 'setify', 'merge', 'groupby',
-           'last_index', 'filter_dict', 'filter_keys', 'filter_values', 'cycle', 'zip_cycle', 'sorted_ex', 'not_',
-           'argwhere', 'filter_ex', 'range_of', 'renumerate', 'first', 'last', 'only', 'nested_attr',
-           'nested_setdefault', 'nested_callable', 'nested_idx', 'set_nested_idx', 'val2idx', 'uniqueify',
-           'loop_first_last', 'loop_first', 'loop_last', 'first_match', 'last_match', 'joins', 'merge_ranges',
-           'context_ranges', 'fastuple', 'bind', 'mapt', 'map_ex', 'compose', 'maps', 'partialler', 'instantiate',
-           'using_attr', 'negate', 'fail_clean', 'dstar', 'copy_func', 'patch_to', 'patch', 'extend_enum', 'compile_re',
-           'ImportEnum', 'StrEnum', 'str_enum', 'ValEnum', 'Stateful', 'NotStr', 'PrettyString', 'FullString',
-           'even_mults', 'num_cpus', 'add_props', 'str2bool', 'str2int', 'str2float', 'str2list', 'str2date', 'str2dt',
-           'to_bool', 'to_int', 'to_float', 'to_list', 'to_date', 'typed', 'exec_new', 'exec_import', 'kindsort',
-           'sig_with_params', 'fdelegates', 'xdumps', 'revive_dates', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'add', 'sub',
-           'mul', 'truediv', 'is_', 'is_not', 'mod']
+           'true', 'NullType', 'tonull', 'kindsort', 'sig_with_params', 'fdelegates', 'get_class', 'mk_class',
+           'wrap_class', 'ignore_exceptions', 'exec_local', 'risinstance', 'ver2tuple', 'Inf', 'in_', 'ret_true',
+           'ret_false', 'stop', 'gen', 'chunked', 'otherwise', 'custom_dir', 'adict', 'AttrDict', 'AttrDictDefault',
+           'NS', 'eval_type', 'type_hints', 'annotations', 'anno_ret', 'signature_ex', 'union2tuple', 'argnames',
+           'with_cast', 'store_attr', 'init_args', 'attrdict', 'properties', 'id_words', 'to_camel', 'to_pascal',
+           'to_kebab', 'to_snake', 'camel2words', 'camel2snake', 'snake2camel', 'humanize', 'class2attr', 'getcallable',
+           'getattrs', 'hasattrs', 'setattrs', 'try_attrs', 'DepProp', 'GetAttrBase', 'GetAttr', 'delegate_attr',
+           'ShowPrint', 'Int', 'Str', 'Float', 'partition', 'partition_dict', 'flatten', 'concat', 'strcat',
+           'detuplify', 'replicate', 'setify', 'merge', 'groupby', 'last_index', 'filter_dict', 'filter_keys',
+           'filter_values', 'cycle', 'zip_cycle', 'sorted_ex', 'not_', 'argwhere', 'filter_ex', 'range_of',
+           'renumerate', 'first', 'last', 'only', 'nested_attr', 'nested_setdefault', 'nested_callable', 'nested_idx',
+           'set_nested_idx', 'val2idx', 'uniqueify', 'loop_first_last', 'loop_first', 'loop_last', 'first_match',
+           'last_match', 'joins', 'merge_ranges', 'context_ranges', 'fastuple', 'bind', 'mapt', 'map_ex', 'compose',
+           'maps', 'partialler', 'instantiate', 'using_attr', 'negate', 'fail_clean', 'dstar', 'copy_func', 'patch_to',
+           'patch', 'extend_enum', 'compile_re', 'ImportEnum', 'StrEnum', 'str_enum', 'ValEnum', 'Stateful', 'NotStr',
+           'PrettyString', 'FullString', 'even_mults', 'num_cpus', 'add_props', 'str2bool', 'str2int', 'str2float',
+           'str2list', 'str2date', 'str2dt', 'to_bool', 'to_int', 'to_float', 'to_list', 'to_date', 'typed', 'exec_new',
+           'exec_import', 'xdumps', 'revive_dates', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'add', 'sub', 'mul', 'truediv',
+           'is_', 'is_not', 'mod']
 
 # %% #0e91ed82
 from .imports import *
@@ -157,6 +157,33 @@ def tonull(x):
     "Convert `None` to `null`"
     return null if x is None else x
 
+# %% #bf300cb0
+def kindsort(ps):
+    "Params sorted by `Parameter.kind`"
+    return sorted(ps, key=lambda p: p.kind)
+
+def sig_with_params(sig, remove=None, **updates):
+    "Copy of `sig` with `remove`d params dropped and `updates` added, kind-sorted"
+    sigd = dict(sig.parameters)
+    for k in listify(remove): sigd.pop(k, None)
+    sigd.update(updates)
+    return sig.replace(parameters=kindsort(sigd.values()))
+
+# %% #b5758ba3
+def fdelegates(to, keep=False, but=()):
+    "Simplified `fastcore.meta.delegates` for regular functions"
+    if isinstance(but, str): but = re.split(', *', but)
+    def _f(f):
+        sig = signature(f)
+        sigd = dict(sig.parameters)
+        new_params = {k:v.replace(kind=Parameter.KEYWORD_ONLY) for k,v in signature(to).parameters.items()
+            if v.default != Parameter.empty and k not in sigd and k not in but}
+        f.__signature__ = sig_with_params(sig, remove=None if keep else 'kwargs', **new_params)
+        f.__delwraps__ = getattr(f, '__delwraps__', ()) + (to,)
+        if not keep: f.__delwrap__ = to
+        return f
+    return _f
+
 # %% #bc6f6ae3
 def get_class(nm, *fld_names, sup=None, doc=None, funcs=None, anno=None, **flds):
     "Dynamically create a class, optionally inheriting from `sup`, containing `fld_names`"
@@ -177,17 +204,19 @@ def get_class(nm, *fld_names, sup=None, doc=None, funcs=None, anno=None, **flds)
     return type(nm, sup, attrs)
 
 # %% #95a24121
-def mk_class(nm, *fld_names, sup=None, doc=None, funcs=None, mod=None, anno=None, **flds):
+@fdelegates(get_class, keep=True)
+def mk_class(nm, *fld_names, mod=None, **kwargs):
     "Create a class using `get_class` and add to the caller's module"
     if mod is None: mod = sys._getframe(1).f_locals
-    res = get_class(nm, *fld_names, sup=sup, doc=doc, funcs=funcs, anno=anno, **flds)
+    res = get_class(nm, *fld_names, **kwargs)
     mod[nm] = res
 
 # %% #256dfb7e
-def wrap_class(nm, *fld_names, sup=None, doc=None, funcs=None, **flds):
+@fdelegates(get_class, keep=True)
+def wrap_class(nm, *fld_names, funcs=None, **kwargs):
     "Decorator: makes function a method of a new class `nm` passing parameters to `mk_class`"
     def _inner(f):
-        mk_class(nm, *fld_names, sup=sup, doc=doc, funcs=listify(funcs)+[f], mod=f.__globals__, **flds)
+        mk_class(nm, *fld_names, funcs=listify(funcs)+[f], mod=f.__globals__, **kwargs)
         return f
     return _inner
 
@@ -236,7 +265,7 @@ class Inf(metaclass=_InfMeta):
 
 # %% #d2543ff6
 _dumobj = object()
-def _oper(op,a,b=_dumobj): return (lambda o:op(o,a)) if b is _dumobj else op(a,b)
+def _oper(op,a,b): return (lambda o:op(o,a)) if b is _dumobj else op(a,b)
 
 def _mk_op(nm, mod):
     "Create an operator using `oper` and add to the caller's module"
@@ -403,8 +432,8 @@ def argnames(f, frame=False):
 # %% #a0793b9e
 def with_cast(f):
     "Decorator which uses any parameter annotations as preprocessing functions"
-    anno, out_anno, params = annotations(f), anno_ret(f), argnames(f)
-    c_out = ifnone(out_anno, noop)
+    anno,params = annotations(f),argnames(f)
+    c_out = ifnone(anno.get('return'), noop)
     defaults = dict(zip(reversed(params), reversed(f.__defaults__ or {})))
     @functools.wraps(f)
     def _inner(*args, **kwargs):
@@ -1194,11 +1223,12 @@ def patch_to(cls, as_prop=False, cls_method=False, set_prop=False, static_method
     return _inner
 
 # %% #8faf7b86
-def patch(f=None, *, as_prop=False, cls_method=False, static_method=False, set_prop=False, nm=None):
+@fdelegates(patch_to, but=['glb'])
+def patch(f=None, **kwargs):
     "Decorator: add `f` to the first parameter's class (based on f's type annotations)"
-    if f is None: return partial(patch, as_prop=as_prop, cls_method=cls_method, static_method=static_method, set_prop=set_prop, nm=nm)
+    if f is None: return partial(patch, **kwargs)
     ann = inspect.get_annotations(f)
-    if cls_method:
+    if kwargs.get('cls_method'):
         if 'cls' not in ann: raise TypeError("@patch with cls_method=True requires 'cls' to have a type annotation")
         cls = ann.pop('cls')
     else:
@@ -1206,7 +1236,7 @@ def patch(f=None, *, as_prop=False, cls_method=False, static_method=False, set_p
         cls = next(iter(ann.values()))
     cls = union2tuple(eval_type(cls, getattr(inspect.unwrap(f), '__globals__', None), None))
     glbs = sys._getframe(1).f_globals
-    return patch_to(cls, as_prop=as_prop, cls_method=cls_method, static_method=static_method, set_prop=set_prop, nm=nm, glb=glbs)(f)
+    return patch_to(cls, glb=glbs, **kwargs)(f)
 
 # %% #c8805a92
 def extend_enum(
@@ -1430,31 +1460,8 @@ def exec_import(mod, sym):
     "Import `sym` from `mod` in a new environment"
     return exec_new(f'from {mod} import {sym}')
 
-# %% #bf300cb0
-def kindsort(ps):
-    "Params sorted by `Parameter.kind`"
-    return sorted(ps, key=lambda p: p.kind)
-
-def sig_with_params(sig, remove=None, **updates):
-    "Copy of `sig` with `remove`d params dropped and `updates` added, kind-sorted"
-    sigd = dict(sig.parameters)
-    for k in listify(remove): sigd.pop(k, None)
-    sigd.update(updates)
-    return sig.replace(parameters=kindsort(sigd.values()))
-
-# %% #b5758ba3
-def fdelegates(to):
-    def _f(f):
-        sig = signature(f)
-        sigd = dict(sig.parameters)
-        new_params = {k:v.replace(kind=Parameter.KEYWORD_ONLY) for k,v in signature(to).parameters.items()
-            if v.default != Parameter.empty and k not in sigd}
-        f.__signature__ = sig_with_params(sig, remove=['kwargs'], **new_params)
-        return f
-    return _f
-
 # %% #3e6f50e5
-def _json_default(o, default=None):
+def _json_default(o, default):
     f = getattr(o, '__json__', None)
     if f: return f()
     if isinstance(o, (datetime,date,time)): return o.isoformat()

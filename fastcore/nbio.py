@@ -24,7 +24,7 @@ __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace',
 
 # %% #954ca1aa
 from .basics import *
-from .xtras import frontmatter,rtoken_hex,clean_cli_output,take_lines,str_diff,truncstr
+from .xtras import dict2obj,frontmatter,rtoken_hex,clean_cli_output,str_diff,truncstr
 from .imports import *
 from .ansi import ansi2html
 from .meta import delegates,splice_sig
@@ -111,15 +111,9 @@ def __setitem__(self:NbCell, k, v):
         for c in ('_parsed_','_directives_','_meta_names_'): self.pop(c, None)
 
 # %% #6c742618
-def _dict2obj(d, list_func=list, dict_func=AttrDict):
-    "Convert (possibly nested) dicts (or lists of dicts) to `AttrDict`"
-    if isinstance(d, list): return list(map(_dict2obj, d))
-    if not isinstance(d, dict): return d
-    return dict_func(**{k:_dict2obj(v) for k,v in d.items()})
-
 def dict2nb(js=None, **kwargs):
     "Convert dict `js` to an `AttrDict`"
-    nb = _dict2obj(js or kwargs)
+    nb = dict2obj(js or kwargs, list_func=list)
     nb.cells = [NbCell(i, o, nb_lang(nb)) for i,o in enumerate(nb.cells)]
     return nb
 
@@ -198,7 +192,7 @@ def nb_frontmatter(nb, strvals:bool=False):
     return res
 
 # %% #c2ed0d5e
-def _dir_pre(lang=None): return fr"\s*{langs[lang]}\s*\|"
+def _dir_pre(lang): return fr"\s*{langs[lang]}\s*\|"
 _cell_mgc = re.compile(r"^\s*%%\w+")
 
 def first_code_ln(code_list, re_pattern=None, lang='python'):
@@ -209,9 +203,7 @@ def first_code_ln(code_list, re_pattern=None, lang='python'):
 # %% #b0cc33c0
 def _directive(s, lang='python'):
     "Parse a directive line into `(name, value)`; None if `s` is not a directive line"
-    if not re.match(_dir_pre(lang), s): return None
-    s = re.sub('^'+_dir_pre(lang), '', s).strip()
-    m = re.match(r'([^\s:]+)\s*:?\s?(.*?)\s*$', s, flags=re.S)
+    m = re.match(fr'{_dir_pre(lang)}\s*([^\s:]+)\s*:?\s?(.*?)\s*$', s, flags=re.S)
     if not m: return None
     name,v = m.groups()
     return name, ('' if v=='true' else v)
@@ -227,7 +219,7 @@ def _meta_directives(meta):
 def _dir_attrs(meta): return {k:v or True for k,v in _meta_directives(meta).items()}
 def _unparse_dir(v): return 'true' if v=='' else v
 
-def _dir_line(k, v, lang='python', quarto=False):
+def _dir_line(k, v, lang, quarto=False):
     "A canonical directive comment line; with `quarto`, bare directives render as `: true`"
     if quarto and not v: v = 'true'
     return f"{langs[lang]}| {k}" + (f": {v}" if v else '') + '\n'
@@ -242,8 +234,9 @@ def dir_tag(meta):
 @patch
 def _partition(self:NbCell):
     "Split source into leading directive lines (with magics and blanks) and the rest"
-    dirs = take_lines(self.source, fr'^({_dir_pre(self.lang_)}|\s*%%\w+|\s*$)')
-    return dirs.splitlines(True), self.source[len(dirs):].splitlines(True)
+    lines = self.source.splitlines(True)
+    i = ifnone(first_code_ln(lines, lang=self.lang_), len(lines))
+    return lines[:i], lines[i:]
 
 def _directives_get(self):
     "Directives from leading comments and the metadata `nbdev` key; comments win. Assign a modified copy back to update the cell."
@@ -574,7 +567,7 @@ def mk_error(traceback, ename='', evalue=''):
     return dict(output_type='error', ename=ename, evalue=evalue, traceback=listify(traceback))
 
 # %% #261e7a62
-def _mkout(typ, metadata=None, **data): return dict(output_type=typ, data={k.replace('_','/'):v for k,v in data.items()}, metadata=metadata or {})
+def _mkout(typ, metadata, **data): return dict(output_type=typ, data={k.replace('_','/'):v for k,v in data.items()}, metadata=metadata or {})
 
 def mk_result(metadata=None, **data):
     "Helper to create an execute_result output dict"
@@ -642,7 +635,7 @@ def _cap_tb(tb, maxlen):
     return ['\n'.join(l for l in (_tb_line(x, maxlen) for x in c.split('\n')) if l is not None) for c in tb[:-1]] + tb[-1:]
 
 # %% #3a0d1876
-def _render_text(out, html1st=False, tb_maxlen=None):
+def _render_text(out, html1st, tb_maxlen):
     typ = out['output_type']
     if typ=='error' and tb_maxlen: out = {**out, 'traceback': _cap_tb(out.get('traceback', []), tb_maxlen)}
     mime,d = preferred_msg_out(out, html1st=html1st, include_imgs=False)
@@ -743,9 +736,10 @@ def add(self:Notebook, source, cell_type='code', idx=None, after=None, before=No
 
 # %% #8ad4e43b
 @patch
-def md(self:Notebook, source, idx=None, after=None, before=None, **kwargs):
-    "Add a new cell with `source` at `idx` (default: end), or `after`/`before` a cell id"
-    return self.add(source, cell_type='markdown', idx=idx, after=after, before=before, **kwargs)
+@delegates(Notebook.add, but=['cell_type'], keep=True)
+def md(self:Notebook, source, **kwargs):
+    "Add a new markdown cell with `source` at `idx` (default: end), or `after`/`before` a cell id"
+    return self.add(source, cell_type='markdown', **kwargs)
 
 # %% #63ba4a93
 @patch
@@ -852,19 +846,15 @@ def find_cells(self:Notebook,
     return FoundCells(keep, matched={cs[i].id for i in idxs}, maxlen=maxlen)
 
 # %% #cb639e77
+@delegates(Notebook.find_cells)
 def find_cells(
     path, # Notebook file to search
-    pat:str='', # Regex over cell source
-    cell_type:str=None, # Optional limit by type ('code', 'markdown', or 'raw')
-    ids='', # Optional limit by cell ids (comma-separated str, or list); exact or unique prefixes
-    before:int=0, # Also include n cells before each match
-    after:int=0, # Also include n cells after each match
-    context:int=None, # Cells of context around matches (default 1; 0 when `before` or `after` is given)
-    maxlen:int=MAXLEN, # Maximum source characters per displayed cell
+    pat:str='',
+    **kwargs
 ):
     "Snapshot `FoundCells` for matching cells in the notebook at `path`"
-    fc = Notebook.open(path).find_cells(pat, cell_type, ids=ids, before=before, after=after, context=context)
-    return FoundCells([CellRow(c, maxlen) for c in fc], matched=fc.matched)
+    fc = Notebook.open(path).find_cells(pat, **kwargs)
+    return FoundCells([CellRow(c, fc.maxlen) for c in fc], matched=fc.matched)
 
 # %% #202a29f1
 def deep_merge(

@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.30
+
+### Breaking Changes
+
+- Read API documentation from signatures and share notebook frontmatter discovery ([#1020](https://github.com/AnswerDotAI/fastcore/pull/1020)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.29
 
 ### Breaking Changes

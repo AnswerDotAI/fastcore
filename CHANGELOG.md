@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.29
+
+### Breaking Changes
+
+- Simplify parallel execution and fix source edits ([#1019](https://github.com/AnswerDotAI/fastcore/pull/1019)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.28
 
 ### New Features

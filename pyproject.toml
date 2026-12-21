@@ -12,7 +12,7 @@ authors = [{name = "Jeremy Howard and Sylvain Gugger", email = "infos@fast.ai"}]
 keywords = ['python']
 classifiers = ["Natural Language :: English", "Intended Audience :: Developers", "Development Status :: 5 - Production/Stable", "Programming Language :: Python :: 3", "Programming Language :: Python :: 3 :: Only"]
 dependencies = []
-version = "2.3.29"
+version = "2.3.30"
 
 [project.urls]
 Repository = "https://github.com/AnswerDotAI/fastcore/"

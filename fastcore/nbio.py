@@ -14,13 +14,13 @@ Docs: https://fastcore.fast.ai/nbio.md"""
 __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace', 'cell_replace_lines', 'cell_del_lines',
            'cell_ast_replace', 'CellEdit', 'IMG_MIMES', 'MAXLEN', 'jupyter_json_default', 'nb_lang', 'NbCell',
            'dict2nb', 'read_nb', 'mk_cell', 'new_nb', 'cell_frontmatter', 'md_frontmatter', 'nb_frontmatter',
-           'first_code_ln', 'dir_tag', 'nb2dict', 'nb2str', 'record_nb_edit', 'write_nb', 'find_id', 'view_cell',
-           'cell_edit', 'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell', 'repair_nb', 'preferred_out',
-           'join_out', 'mk_stream', 'mk_error', 'mk_result', 'mk_display', 'concat_streams', 'preferred_msg_out',
-           'render_output', 'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'Notebook',
-           'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge',
-           'update_cell', 'is_export_call', 'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out',
-           'apply_out_msg', 'msgs2outs']
+           'frontmatter_cells', 'first_code_ln', 'dir_tag', 'nb2dict', 'nb2str', 'record_nb_edit', 'write_nb',
+           'find_id', 'view_cell', 'cell_edit', 'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell',
+           'repair_nb', 'preferred_out', 'join_out', 'mk_stream', 'mk_error', 'mk_result', 'mk_display',
+           'concat_streams', 'preferred_msg_out', 'render_output', 'render_outputs', 'render_text', 'item2xml',
+           'cell2xml', 'cells2xml', 'Notebook', 'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells',
+           'find_cells', 'deep_merge', 'update_cell', 'is_export_call', 'fm_default_eval', 'does_cell_eval',
+           'select_cells', 'run_cell', 'msg2out', 'apply_out_msg', 'msgs2outs']
 
 # %% #954ca1aa
 from .basics import *
@@ -190,6 +190,21 @@ def nb_frontmatter(nb, strvals:bool=False):
     if md: res.update(cell_frontmatter(md.source, strvals=strvals) or md_frontmatter(md.source, strvals=strvals))
     if raw: res.update(cell_frontmatter(raw.source, strvals=strvals))
     return res
+
+# %% #73b11b84
+def frontmatter_cells(nb, initial=None):
+    "Merge publishing frontmatter in notebook order over `initial`. Return the mapping and the set of contributing cell indices."
+    fm, used = dict(initial or {}), set()
+    for i, cell in enumerate(nb.cells):
+        if not (s := cell.get('source')): continue
+        ct = cell.cell_type
+        if ct=='raw' or (ct=='markdown' and i==0 and s.lstrip().startswith('---')): d = cell_frontmatter(s)
+        elif ct=='markdown' and 'title' not in fm: d = md_frontmatter(s)
+        else: continue
+        if d:
+            fm.update(d)
+            used.add(i)
+    return fm,used
 
 # %% #c2ed0d5e
 def _dir_pre(lang): return fr"\s*{langs[lang]}\s*\|"

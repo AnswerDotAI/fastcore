@@ -84,20 +84,17 @@ def _op_summary(op):
     return re.sub(r"\]\((/[^)]+)\)", lambda m: f"]({urljoin(base, m[1].strip())})", s)
 
 # %% #ed62e194
-def mk_doc(op, sig, sparams):
-    "Render operation docstring with summary, docs URL, and parameter hints."
+def mk_doc(op, sig):
+    "Render the summary and docs URL from `op` and parameter details from the signature returned by `mk_sig`."
     lines = [_op_summary(op)]
     if op.docs_url: lines.append(f"\nDocs: {op.docs_url}")
     if sig.parameters:
         lines.append("\nParameters:")
-        req = set(op.required_params or [])
-        # Reverse map: sanitized → original, for looking up docs/required
-        rsparams = {v:k for k,v in sparams.items()}
         for nm,p in sig.parameters.items():
-            orig = rsparams.get(nm, nm)
-            r = f"default: {p.default!r}" if p.default not in (Parameter.empty, UNSET) else "required" if orig in req else "optional"
-            ann = '' if p.annotation is Parameter.empty else inspect.formatannotation(ann_parts(p.annotation)[0]).removeprefix('typing.')
-            desc = (op.param_docs or {}).get(orig, "")
+            r = "required" if p.default is Parameter.empty else "optional" if p.default is UNSET else f"default: {p.default!r}"
+            anno,meta = ann_parts(p.annotation)
+            ann = '' if anno is Parameter.empty else inspect.formatannotation(anno).removeprefix('typing.')
+            desc = first(o for o in meta if isinstance(o,str))
             lines.append(f"- {nm} ({ann}, {r}){': ' + desc if desc else ''}")
     return "\n".join(lines)
 

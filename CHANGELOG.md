@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.32
+
+### Bug Fixes
+
+- Fix CLI argument conversion, preserve Python module headers and improve text diffs ([#1022](https://github.com/AnswerDotAI/fastcore/pull/1022)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.31
 
 ### New Features

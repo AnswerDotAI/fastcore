@@ -51,7 +51,7 @@ __all__ = ['UNSET', 'spark_chars', 'walk_join', 'walk', 'exttypes', 'globtastic'
            'atomic_save', 'load_mod', 'import_no_init', 'save_config_file', 'read_config_file', 'find_file_parents',
            'Config', 'Unset', 'dict2obj', 'obj2dict', 'repr_dict', 'is_listy', 'mapped', 'take_lines', 'loads_jsonl',
            'toml_val', 'dumps_toml', 'write_if_changed', 'IterLen', 'ReindexCollection', 'SaveReturn', 'trim_wraps',
-           'save_iter', 'asave_iter', 'strloader', 'frontmatter', 'clean_cli_output', 'unqid', 'rtoken_hex',
+           'save_iter', 'strloader', 'frontmatter_lines', 'frontmatter', 'clean_cli_output', 'unqid', 'rtoken_hex',
            'friendly_name', 'n_friendly_names', 'exec_eval', 'get_source_link', 'sparkline', 'modify_exception',
            'round_multiple', 'set_num_threads', 'join_path_file', 'autostart', 'EventTimer', 'stringfmt_names',
            'PartialFormatter', 'partial_format', 'truncstr', 'trunc_ctr', 'TruncatedString', 'fenced', 'fenced_blocks',
@@ -910,14 +910,7 @@ class _save_iter:
     def __aiter__(self): return self.g(self, *self.args, **self.kw)
 
 def save_iter(g):
-    "Decorator that allows a generator function to store values in the returned iterator object"
-    @trim_wraps(g)
-    def _(*args, **kwargs): return _save_iter(g, *args, **kwargs)
-    return _
-
-# %% #d4017861
-def asave_iter(g):
-    "Like `save_iter`, but for async iterators"
+    "Pass the iterator to its sync or async generator as the first argument so the generator can store state on it."
     @trim_wraps(g)
     def _(*args, **kwargs): return _save_iter(g, *args, **kwargs)
     return _
@@ -933,14 +926,27 @@ def strloader():
         strloader.ldr = StrLoader
     return strloader.ldr
 
+def _yaml_dict(txt, strvals):
+    import yaml
+    res = yaml.load(txt, Loader=strloader() if strvals else yaml.SafeLoader)
+    if isinstance(res,dict): return res
+
+def frontmatter_lines(lines:list[str], strvals:bool=False):
+    "Parse unfenced YAML key-value lines as a mapping. Warn and return an empty dict on invalid YAML."
+    if not lines: return {}
+    import yaml
+    try: return _yaml_dict('\n'.join(lines), strvals) or {}
+    except yaml.YAMLError as e:
+        warn(f'Failed to create YAML dict for:\n{lines}\n\n{e}\n')
+        return {}
+
 _re_fm = re.compile(r'^---\r?\n(.*?)\r?\n(?:---|\.\.\.)(?:\r?\n|$)', re.S)
 
 def frontmatter(txt:str, strvals:bool=False)->tuple:
     "Tuple of (dict, body) from frontmatter in `txt`; missing frontmatter returns ({}, txt), malformed YAML raises"
-    import yaml
     if not (m := _re_fm.match(txt)): return {},txt
-    res = yaml.load(m.group(1), Loader=strloader() if strvals else yaml.SafeLoader)
-    return (res,txt[m.end():]) if isinstance(res,dict) else ({},txt)
+    res = _yaml_dict(m.group(1), strvals)
+    return (res,txt[m.end():]) if res is not None else ({},txt)
 
 # %% #45eb5141
 def clean_cli_output(txt:str, strip:bool=True):

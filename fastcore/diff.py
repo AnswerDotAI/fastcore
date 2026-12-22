@@ -15,10 +15,11 @@ _MAX_TOKENS = 1000
 _tok_re = re.compile(r'\w+|\s+|[^\w\s]')
 
 
-def _source_lines(old, new, context, final_newline):
+def _source_lines(old, new, context, final_newline, names=None):
     def lines(s): return s.splitlines(keepends=True) if final_newline else [l+'\n' for l in s.splitlines()]
     a,b = lines(old),lines(new)
-    return list(unified_diff(a, b, n=max(len(a), len(b)) if context is None else context))
+    diff = list(unified_diff(a, b, *(names or ()), n=max(len(a), len(b)) if context is None else context))
+    return diff if names else diff[2:]
 
 
 def _word_diff(a, b, min_ratio):
@@ -28,7 +29,7 @@ def _word_diff(a, b, min_ratio):
     ta,tb = ([m.group() for m in islice(_tok_re.finditer(s), _MAX_TOKENS+1)] for s in (a,b))
     if len(ta)>_MAX_TOKENS or len(tb)>_MAX_TOKENS: return None
     if SequenceMatcher(None, re.findall(r'\w+', a), re.findall(r'\w+', b)).ratio()<min_ratio: return None
-    ops = SequenceMatcher(None, ta, tb).get_opcodes()
+    ops = SequenceMatcher(str.isspace, ta, tb).get_opcodes()
     def width(op): return max(sum(map(len, ta[op[1]:op[2]])), sum(map(len, tb[op[3]:op[4]])))
     res = []
     a0 = b0 = 0
@@ -37,9 +38,10 @@ def _word_diff(a, b, min_ratio):
         if b0<j: res.append(('+', ''.join(tb[b0:j])))
     for i,(tag,i1,i2,j1,j2) in enumerate(ops):
         if tag!='equal': continue
-        if 0<i<len(ops)-1 and (all(t.isspace() for t in ta[i1:i2]) or width(ops[i])<min(width(ops[i-1]),width(ops[i+1]))): continue
+        same = ''.join(ta[i1:i2])
+        if 0<i<len(ops)-1 and (same.isspace() or len(same)<min(width(ops[i-1]),width(ops[i+1]))): continue
         changes(i1,j1)
-        res.append((' ', ''.join(ta[i1:i2])))
+        res.append((' ', same))
         a0,b0 = i2,j2
     changes(len(ta),len(tb))
     if a_nl!=b_nl: res.append(('-' if a_nl else '+', '\n'))
@@ -124,7 +126,7 @@ def diff_lines(
     ```
     """
     lines = _source_lines(old, new, context, final_newline)
-    rows = list(_refine(lines[2:], min_ratio))
+    rows = list(_refine(lines, min_ratio))
     if final_newline and old.endswith('\n')!=new.endswith('\n'):
         tag = '-' if old.endswith('\n') else '+'
         for kind,spans in reversed(rows):
@@ -140,7 +142,8 @@ def source_diff(
     old_source, # Original source string
     new_source, # New source string
     context=3, # Unchanged lines shown either side of a change
-    final_newline=True # Distinguish a missing final newline (unnecessary for notebook cells)?
+    final_newline=True, # Distinguish a missing final newline (unnecessary for notebook cells)?
+    names=('', ''), # File labels (old, new); None omits both file headers
 ):
     r"""Unified source diff, including missing-final-newline markers.
 
@@ -152,5 +155,5 @@ def source_diff(
     assert source_diff('hello\n', 'hello', final_newline=False) == ''
     ```
     """
-    lines = _source_lines(old_source, new_source, context, final_newline)
+    lines = _source_lines(old_source, new_source, context, final_newline, names)
     return '\n'.join(l.removesuffix('\n') + ('' if l.endswith('\n') else '\n\\ No newline at end of file') for l in lines)

@@ -424,20 +424,17 @@ _TPFLAGS_DISALLOW_INSTANTIATION = 1 << 7
 @patch
 def __str__(self:DocmentText):
     o = self.obj
-    doc = docstring(o)
-    docstr = f'\n    "{doc}"' if self.docstring and doc else ''
+    docstr = f'\n    "{doc}"' if self.docstring and (doc := docstring(o)) else ''
     if not callable(o):
         if inspect.isgetsetdescriptor(o) or inspect.ismemberdescriptor(o): return f"@property\ndef {o.__name__}(self):{docstr}"
         return f"{type(o).__name__} instance: {truncstr(repr(o), 80)}{docstr}"
     if isclass(o) and (o.__flags__ & _TPFLAGS_DISALLOW_INSTANTIATION):
         bases = ', '.join(b.__name__ for b in o.__bases__ if b is not object)
         return (f"class {o.__name__}({bases}):" if bases else f"class {o.__name__}:") + docstr
-    is_inst = _callable_instance(o)
-    async_ = inspect.iscoroutinefunction(o) or (is_inst and inspect.iscoroutinefunction(o.__call__))
-    prefix = 'async def' if async_ else 'def'
+    prefix = 'async def' if not isclass(o) and is_async_callable(o) else 'def'
     params = self.params
     if not params and (sig := _clean_text_sig(o)): return f"{prefix} {sig}{docstr}"
-    nm = f'{type(o).__name__}.__call__' if is_inst and not hasattr(o, '__name__') else get_name(o)
+    nm = f'{type(o).__name__}.__call__' if _callable_instance(o) and not hasattr(o, '__name__') else get_name(o)
     return _fmt_sig(nm, params, self._ret_str, self.maxline, prefix=prefix) + docstr
 
 DocmentText.__repr__ = DocmentText.__str__

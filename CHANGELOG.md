@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.33
+
+### New Features
+
+- Reuse AttrDict in dict2obj, preserve SaveReturn value on re-iteration, remove CachedIter and `trim_wraps`, require start in `_get_comment` ([#1024](https://github.com/AnswerDotAI/fastcore/issues/1024))
+
+
 ## 2.3.32
 
 ### Bug Fixes

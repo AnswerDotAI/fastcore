@@ -153,7 +153,7 @@ def _param_locs(defn, returns, args_kwargs):
 empty = Parameter.empty
 
 # %% #6434e80e
-def _get_comment(line, comments, parms, start=0):
+def _get_comment(line, comments, parms, start):
     if line in comments: return comments[line].strip()
     line -= 1
     res = []

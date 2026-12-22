@@ -50,15 +50,15 @@ __all__ = ['UNSET', 'spark_chars', 'walk_join', 'walk', 'exttypes', 'globtastic'
            'open_file', 'save_pickle', 'load_pickle', 'parse_env', 'expand_wildcards', 'private_mode', 'mkdir_private',
            'atomic_save', 'load_mod', 'import_no_init', 'save_config_file', 'read_config_file', 'find_file_parents',
            'Config', 'Unset', 'dict2obj', 'obj2dict', 'repr_dict', 'is_listy', 'mapped', 'take_lines', 'loads_jsonl',
-           'toml_val', 'dumps_toml', 'write_if_changed', 'IterLen', 'ReindexCollection', 'SaveReturn', 'trim_wraps',
-           'save_iter', 'strloader', 'frontmatter_lines', 'frontmatter', 'clean_cli_output', 'unqid', 'rtoken_hex',
-           'friendly_name', 'n_friendly_names', 'exec_eval', 'get_source_link', 'sparkline', 'modify_exception',
-           'round_multiple', 'set_num_threads', 'join_path_file', 'autostart', 'EventTimer', 'stringfmt_names',
-           'PartialFormatter', 'partial_format', 'truncstr', 'trunc_ctr', 'TruncatedString', 'fenced', 'fenced_blocks',
-           'md_sub', 'MdBlock', 'md_blocks', 'md_unwrap', 'str_diff', 'utc2local', 'local2utc', 'trace', 'modified_env',
-           'ContextManagers', 'shufflish', 'console_help', 'hl_md', 'type2str', 'dataclass_src', 'nullable_dc',
-           'make_nullable', 'flexiclass', 'asdict', 'vars_pub', 'is_typeddict', 'is_namedtuple', 'CachedIter',
-           'wrap_sync_async', 'LRUCache', 'flexicache', 'time_policy', 'mtime_policy', 'timed_cache']
+           'toml_val', 'dumps_toml', 'write_if_changed', 'IterLen', 'ReindexCollection', 'SaveReturn', 'save_iter',
+           'strloader', 'frontmatter_lines', 'frontmatter', 'clean_cli_output', 'unqid', 'rtoken_hex', 'friendly_name',
+           'n_friendly_names', 'exec_eval', 'get_source_link', 'sparkline', 'modify_exception', 'round_multiple',
+           'set_num_threads', 'join_path_file', 'autostart', 'EventTimer', 'stringfmt_names', 'PartialFormatter',
+           'partial_format', 'truncstr', 'trunc_ctr', 'TruncatedString', 'fenced', 'fenced_blocks', 'md_sub', 'MdBlock',
+           'md_blocks', 'md_unwrap', 'str_diff', 'utc2local', 'local2utc', 'trace', 'modified_env', 'ContextManagers',
+           'shufflish', 'console_help', 'hl_md', 'type2str', 'dataclass_src', 'nullable_dc', 'make_nullable',
+           'flexiclass', 'asdict', 'vars_pub', 'is_typeddict', 'is_namedtuple', 'wrap_sync_async', 'LRUCache',
+           'flexicache', 'time_policy', 'mtime_policy', 'timed_cache']
 
 # %% #3401d507
 from .imports import *
@@ -654,10 +654,11 @@ UNSET = Unset._Unset
 
 # %% #9579358d
 def dict2obj(d=UNSET, list_func=L, dict_func=AttrDict, **kwargs):
-    "Convert (possibly nested) dicts (or lists of dicts) to `AttrDict`"
+    "Convert nested dicts and lists to `AttrDict` and `L`. With the default factories and no overrides, reuse existing `AttrDict` objects without descending into them."
     if d is UNSET: d={}
     if isinstance(d, (L,list)): return list_func([dict2obj(v, list_func=list_func, dict_func=dict_func) for v in d])
     if not isinstance(d, dict): return d
+    if isinstance(d, AttrDict) and dict_func is AttrDict and list_func is L and not kwargs: return d
     return dict_func(**{k:dict2obj(v, list_func=list_func, dict_func=dict_func) for k,v in (d|kwargs).items()})
 
 # %% #055a1e07
@@ -885,23 +886,11 @@ class ReindexCollection(GetAttr, IterLen):
 
 # %% #59a2f54d
 class SaveReturn:
-    "Wrap an iterator such that the generator function's return value is stored in `.value`"
+    "Save the generator's return value in `.value` without caching the yielded items."
     def __init__(self, its): self.its = its
     def __iter__(self):
-        self.value = yield from self.its
+        if not hasattr(self, 'value'): self.value = yield from self.its
         return self.value
-
-# %% #e89ff9b0
-def trim_wraps(f, n=1):
-    "Like wraps, but removes the first n parameters from the signature"
-    import inspect
-    def _(g):
-        g = wraps(f)(g)
-        sig = inspect.signature(f)
-        params = list(sig.parameters.values())[n:]
-        g.__signature__ = sig.replace(parameters=params)
-        return g
-    return _
 
 # %% #b867efdd
 class _save_iter:
@@ -911,8 +900,9 @@ class _save_iter:
 
 def save_iter(g):
     "Pass the iterator to its sync or async generator as the first argument so the generator can store state on it."
-    @trim_wraps(g)
+    @wraps(g)
     def _(*args, **kwargs): return _save_iter(g, *args, **kwargs)
+    _.__signature__ = inspect.signature(partial(g, None))
     return _
 
 # %% #d2757e2a
@@ -1516,14 +1506,6 @@ def is_typeddict(cls:type)->bool:
 def is_namedtuple(cls):
     "`True` if `cls` is a namedtuple type"
     return issubclass(cls, tuple) and hasattr(cls, '_fields')
-
-# %% #bb02cce3
-class CachedIter:
-    "Cache the result returned by an iterator"
-    def __init__(self, o): self.o,self.value = o,UNSET
-    def __iter__(self):
-        if self.value is UNSET: self.value = yield from self.o
-        return self.value
 
 # %% #130e3680
 def wrap_sync_async(

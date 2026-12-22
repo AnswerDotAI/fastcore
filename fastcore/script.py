@@ -162,6 +162,8 @@ def bool_arg(v):
 # %% #a78b9059
 def _bool_action(anno, action, d):
     "Resolve `bool`, `store_true`, and `store_false` annotations into `(anno, action, default, negated)`"
+    if action in ('store_true','store_false'):
+        return None, action, action=='store_false' if d is inspect.Parameter.empty else d, False
     if anno==store_true: return None, 'store_true', False, False
     if anno==store_false: return None, 'store_false', True, False
     if anno==bool and action is None: return (None, 'store_false', d, True) if d is True else (None, 'store_true', False, False)
@@ -186,17 +188,17 @@ class _HelpFormatter(argparse.HelpFormatter):
 # %% #2259c093
 def _is_union(t): return get_origin(t) in (Union, types.UnionType)
 
-def _union_parser(types):
-    "Return a parser that tries each type in sequence"
+def _arg_type(anno):
+    "CLI converter for a single type or a union"
+    if not _is_union(anno): return anno
+    types = get_args(anno)
     def _parse(v):
         for t in types:
             if t is type(None): continue
             try: return t(v)
-            except: pass
+            except Exception: pass
         raise ValueError(f"Could not parse {v!r} as any of {types}")
     return _parse
-
-def _union_type(t): return _union_parser(get_args(t)) if _is_union(t) else None
 
 # %% #e7d31e68
 def anno2str(t):
@@ -241,16 +243,15 @@ def _arg_meta(k, v, pos):
 def _arg_kw(k, v, pos):
     "CLI name and `add_argument` kwargs for one docment"
     anno,extra = _arg_meta(k, v, pos)
-    opt = extra.pop('opt', None)
     kw = dict(help=v.docment or '')
     anno,action,d,negated = _bool_action(anno, extra.get('action'), extra.pop('default', v.default))
+    opt = extra.pop('opt', d is not inspect.Parameter.empty)
     if action=='version':
         if d is not inspect.Parameter.empty: kw['version'] = d
         return f'--{k.replace("_", "-")}', kw | extra
-    if opt is None: opt = d is not inspect.Parameter.empty
     if action: kw['action'] = action
     if anno is not None:
-        kw['type'] = _union_type(anno) or anno
+        kw['type'] = _arg_type(anno)
         if isinstance(anno,type) and issubclass(anno,enum.Enum): kw['choices'] = list(anno)
         elif opt and 'choices' not in extra: kw['metavar'] = f'({anno2str(anno)})'
     if d is not inspect.Parameter.empty and d is not None:
@@ -285,7 +286,7 @@ def args_from_prog(func, prog):
         t,meta = ann_parts(annos.get(k))
         extra = next((o for o in meta if isinstance(o,dict)), {})
         if t in (bool, bool_arg, store_true, store_false) or extra.get('action') in ('store_true','store_false'): t = str2bool
-        if t: args[k] = t(v)
+        if t: args[k] = _arg_type(t)(v)
     return args
 
 # %% #42c8e85f

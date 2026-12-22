@@ -1356,9 +1356,8 @@ def str_diff(
     names:tuple=None, # Optional `(a_name,b_name)` labels; `---`/`+++` header omitted if None
 )->str: # Unified diff, `''` when equal
     "Unified diff of `a` and `b`"
-    import difflib
-    lines = list(difflib.unified_diff(a.splitlines(), b.splitlines(), *(names or ()), n=n, lineterm=''))
-    return '\n'.join(lines if names else lines[2:])
+    from fastcore.diff import source_diff
+    return source_diff(a, b, context=n, final_newline=a.endswith('\n')!=b.endswith('\n'), names=names)
 
 # %% #32fa9ba8
 def utc2local(dt:datetime)->datetime:

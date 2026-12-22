@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.31
+
+### New Features
+
+- Export `run_cli`, add `frontmatter_lines` and Found.`from_hits`, remove `asave_iter`, fix `set_py_var` span edits, and simplify HTTP errors ([#1021](https://github.com/AnswerDotAI/fastcore/issues/1021))
+
+
 ## 2.3.30
 
 ### Breaking Changes

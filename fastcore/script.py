@@ -169,14 +169,12 @@ def _bool_action(anno, action, d):
     if anno==bool and action is None: return (None, 'store_false', d, True) if d is True else (None, 'store_true', False, False)
     return anno, action, d, False
 
-def _flag_names(k, opt, negated=False):
-    "CLI flag name(s) and optional argparse `dest` for parameter `k`"
-    name = f'no-{k}' if negated else k
-    if not opt: return name, None
-    name = name.replace('_', '-')
+def _flag_names(k, negated=False):
+    "CLI spellings of the option named `k`."
+    name = k.lower().replace('_', '-')
+    long = f'--no-{name}' if negated else f'--{name}'
     short = first(c for c in k if c.isupper())
-    if short is None: return f'--{name}', (k if negated else None)
-    return (f'-{short.lower()}', f'--{name.lower()}'), k
+    return (f'-{short.lower()}', long) if short else (long,)
 
 # %% #cceb4486
 class _HelpFormatter(argparse.HelpFormatter):
@@ -245,22 +243,22 @@ def _arg_kw(k, v, pos):
     anno,extra = _arg_meta(k, v, pos)
     kw = dict(help=v.docment or '')
     anno,action,d,negated = _bool_action(anno, extra.get('action'), extra.pop('default', v.default))
-    opt = extra.pop('opt', d is not inspect.Parameter.empty)
+    has_default = d is not inspect.Parameter.empty
+    opt = extra.pop('opt', has_default)
     if action=='version':
-        if d is not inspect.Parameter.empty: kw['version'] = d
-        return f'--{k.replace("_", "-")}', kw | extra
+        if has_default: kw['version'] = d
+        return (f'--{k.replace("_", "-")}',), kw | extra
     if action: kw['action'] = action
     if anno is not None:
         kw['type'] = _arg_type(anno)
         if isinstance(anno,type) and issubclass(anno,enum.Enum): kw['choices'] = list(anno)
         elif opt and 'choices' not in extra: kw['metavar'] = f'({anno2str(anno)})'
-    if d is not inspect.Parameter.empty and d is not None:
+    if has_default and d is not None:
         kw['default'] = d
         dshow = repr(d) if isinstance(d,str) and not d.strip() else d
         kw['help'] += f" (default: {dshow})"
-    name,dest = _flag_names(k, opt, negated)
-    if dest: kw['dest'] = dest
-    return name, kw | extra
+    if not opt: return (k,), kw | extra
+    return _flag_names(k, negated), dict(dest=k) | kw | extra
 
 # %% #5e5bea67
 def anno_parser(func, prog:str=None, pos:list=None):
@@ -268,8 +266,8 @@ def anno_parser(func, prog:str=None, pos:list=None):
     p = argparse.ArgumentParser(description=func.__doc__, prog=prog, formatter_class=_HelpFormatter, epilog=_pkg_version(func))
     for k,v in docments(func, full=True, returns=False, eval_str=True).items():
         if v.kind is inspect.Parameter.VAR_KEYWORD: continue
-        name,kw = _arg_kw(k, v, pos)
-        p.add_argument(*tuplify(name), **kw)
+        names,kw = _arg_kw(k, v, pos)
+        p.add_argument(*names, **kw)
     p.add_argument("--pdb", help=argparse.SUPPRESS, action='store_true')
     p.add_argument("--xtra", help=argparse.SUPPRESS, type=str)
     return p

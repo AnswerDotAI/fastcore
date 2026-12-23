@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.34
+
+### New Features
+
+- Fix nested tool schemas and add notebook directive and cell ID helpers ([#1025](https://github.com/AnswerDotAI/fastcore/pull/1025)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.33
 
 ### New Features

@@ -6,13 +6,12 @@
 # - title: Text diffs
 
 from difflib import unified_diff, SequenceMatcher
-from itertools import islice
 import re
 
 __all__ = ['MIN_RATIO', 'diff_lines', 'source_diff']
 
 _MAX_TOKENS = 1000
-_tok_re = re.compile(r'\w+|\s+|[^\w\s]')
+_tok_re = re.compile(r'(?P<word>\w+)|\s+|[^\w\s]')
 
 
 def _source_lines(old, new, context, final_newline, names=None):
@@ -22,13 +21,20 @@ def _source_lines(old, new, context, final_newline, names=None):
     return diff if names else diff[2:]
 
 
+def _tokens(line):
+    parts,words = [],[]
+    for m in _tok_re.finditer(line.removesuffix('\n')):
+        if len(parts)==_MAX_TOKENS: return
+        parts.append(m[0])
+        if word := m['word']: words.append(word)
+    return parts,words
+
+
 def _word_diff(a, b, min_ratio):
-    if a==b: return None
+    if a==b or not (left := _tokens(a)) or not (right := _tokens(b)): return
+    (ta,wa),(tb,wb) = left,right
+    if SequenceMatcher(None, wa, wb).ratio()<min_ratio: return
     a_nl,b_nl = a.endswith('\n'),b.endswith('\n')
-    a,b = a.removesuffix('\n'),b.removesuffix('\n')
-    ta,tb = ([m.group() for m in islice(_tok_re.finditer(s), _MAX_TOKENS+1)] for s in (a,b))
-    if len(ta)>_MAX_TOKENS or len(tb)>_MAX_TOKENS: return None
-    if SequenceMatcher(None, re.findall(r'\w+', a), re.findall(r'\w+', b)).ratio()<min_ratio: return None
     ops = SequenceMatcher(str.isspace, ta, tb).get_opcodes()
     def width(op): return max(sum(map(len, ta[op[1]:op[2]])), sum(map(len, tb[op[3]:op[4]])))
     res = []

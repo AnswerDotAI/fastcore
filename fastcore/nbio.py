@@ -16,11 +16,11 @@ __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace',
            'dict2nb', 'read_nb', 'mk_cell', 'new_nb', 'cell_frontmatter', 'md_frontmatter', 'nb_frontmatter',
            'frontmatter_cells', 'first_code_ln', 'dir_tag', 'nb2dict', 'nb2str', 'record_nb_edit', 'write_nb',
            'find_id', 'view_cell', 'cell_edit', 'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell',
-           'repair_nb', 'preferred_out', 'join_out', 'mk_stream', 'mk_error', 'mk_result', 'mk_display',
-           'concat_streams', 'preferred_msg_out', 'render_output', 'render_outputs', 'render_text', 'item2xml',
-           'cell2xml', 'cells2xml', 'Notebook', 'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells',
-           'find_cells', 'deep_merge', 'update_cell', 'is_export_call', 'fm_default_eval', 'does_cell_eval',
-           'select_cells', 'run_cell', 'msg2out', 'apply_out_msg', 'msgs2outs']
+           'repair_nb', 'repair_cell_ids', 'preferred_out', 'join_out', 'mk_stream', 'mk_error', 'mk_result',
+           'mk_display', 'concat_streams', 'preferred_msg_out', 'render_output', 'render_outputs', 'render_text',
+           'item2xml', 'cell2xml', 'cells2xml', 'Notebook', 'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found',
+           'FoundCells', 'find_cells', 'deep_merge', 'update_cell', 'is_export_call', 'fm_default_eval',
+           'does_cell_eval', 'select_cells', 'run_cell', 'msg2out', 'apply_out_msg', 'msgs2outs']
 
 # %% #954ca1aa
 from .basics import *
@@ -50,9 +50,6 @@ def jupyter_json_default(obj):
     if isinstance(obj, numbers.Integral): return int(obj)
     if isinstance(obj, numbers.Real): return float(obj)
     raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
-
-# %% #9d2e7add
-def _read_json(self, encoding=None, errors=None): return loads(Path(self).read_text(encoding=encoding, errors=errors))
 
 # %% #f1abbd30
 _non_text_split_mimes = {'application/javascript', 'image/svg+xml'}
@@ -114,7 +111,8 @@ def __setitem__(self:NbCell, k, v):
 def dict2nb(js=None, **kwargs):
     "Convert dict `js` to an `AttrDict`"
     nb = dict2obj(js or kwargs, list_func=list)
-    nb.cells = [NbCell(i, o, nb_lang(nb)) for i,o in enumerate(nb.cells)]
+    lang = nb_lang(nb)
+    nb.cells = [NbCell(i, o, lang) for i,o in enumerate(nb.cells)]
     return nb
 
 # %% #9a92ff5e
@@ -133,7 +131,7 @@ def parsed_(self:NbCell):
 def read_nb(path):
     "Return notebook at `path` (expands `~`)"
     path = Path(path).expanduser()
-    res = dict2nb(_read_json(path, encoding='utf-8'))
+    res = dict2nb(loads(path.read_text(encoding='utf-8')))
     res['path_'] = str(path)
     for c in res.cells: c['path_'] = res['path_']
     return res
@@ -211,12 +209,12 @@ def first_code_ln(code_list, re_pattern=None, lang='python'):
     return first(i for i,o in enumerate(code_list) if o.strip() != '' and not re.match(re_pattern, o) and not _cell_mgc.match(o))
 
 # %% #b0cc33c0
+def _dir_value(v): return '' if v=='true' else v
+
 def _directive(s, lang='python'):
     "Parse a directive line into `(name, value)`; None if `s` is not a directive line"
     m = re.match(fr'{_dir_pre(lang)}\s*([^\s:]+)\s*:?\s?(.*?)\s*$', s, flags=re.S)
-    if not m: return None
-    name,v = m.groups()
-    return name, ('' if v=='true' else v)
+    if m: return m[1],_dir_value(m[2])
 
 # %% #16c08410
 def _meta_directives(meta):
@@ -224,20 +222,21 @@ def _meta_directives(meta):
     d = (meta or {}).get('nbdev') or {}
     if bad := [k for k,v in d.items() if not isinstance(v,str)]:
         raise TypeError(f"`nbdev` metadata directive values must be str (e.g 'true'/'false'), got non-str for: {bad}")
-    return {k:'' if v=='true' else v for k,v in d.items()}
+    return {k:_dir_value(v) for k,v in d.items()}
 
 def _dir_attrs(meta): return {k:v or True for k,v in _meta_directives(meta).items()}
 def _unparse_dir(v): return 'true' if v=='' else v
 
 def _dir_line(k, v, lang, quarto=False):
     "A canonical directive comment line; with `quarto`, bare directives render as `: true`"
-    if quarto and not v: v = 'true'
+    if quarto: v = _unparse_dir(v)
     return f"{langs[lang]}| {k}" + (f": {v}" if v else '') + '\n'
 
 # %% #726e4f03
 def dir_tag(meta):
-    "Meta-form nbdev directives in `meta` as a compact `[k k=v]` bracket tag, or `''` if none"
-    tag = ' '.join(k if not v else f'{k}={v}' for k,v in _meta_directives(meta).items())
+    "A compact `[k k=v]` tag for cell metadata or a full `NbCell`, or `''` for no directives."
+    dirs = meta.directives if isinstance(meta, NbCell) else _meta_directives(meta)
+    tag = ' '.join(k if not v else f'{k}={v}' for k,v in dirs.items())
     return f'[{tag}]' if tag else ''
 
 # %% #428ecb6a
@@ -248,28 +247,55 @@ def _partition(self:NbCell):
     i = ifnone(first_code_ln(lines, lang=self.lang_), len(lines))
     return lines[:i], lines[i:]
 
+@patch
+def _extract_directives(self:NbCell, names=None):
+    "Return the selected directive comments as a dict and an iterator over the remaining lines."
+    dirs,code = self._partition()
+    found,keep = {},[]
+    for line in dirs:
+        d = _directive(line, self.lang_)
+        if d and (names is None or d[0] in names): found[d[0]] = d[1]
+        else: keep.append(line)
+    return found,itertools.chain(keep, code)
+
+@patch
+def source_without_directives(self:NbCell):
+    "Cell source without the directive comments, keeping blanks and magics."
+    _,lines = self._extract_directives()
+    return ''.join(lines)
+
+@patch
+def directives_to_meta(self:NbCell, names):
+    "Move the named comments into nbdev metadata and trim leading blank lines."
+    found,lines = self._extract_directives(names)
+    if not found: return
+    meta = self.setdefault('metadata', {})
+    meta['nbdev'] = (meta.get('nbdev') or {}) | {k:_unparse_dir(v) for k,v in found.items()}
+    self.set_source(itertools.dropwhile(str.isspace, lines))
+
 def _directives_get(self):
     "Directives from leading comments and the metadata `nbdev` key; comments win. Assign a modified copy back to update the cell."
     if '_directives_' not in self:
-        dirs,_ = self._partition()
-        cmts = dict(t for t in (_directive(s, self.lang_) for s in dirs) if t)
-        meta = _meta_directives(self.get('metadata'))
-        self['_meta_names_'] = set(meta) - set(cmts)
-        self['_directives_'] = cmts | {k:v for k,v in meta.items() if k not in cmts}
+        cmts,_ = self._extract_directives()
+        meta = {k:v for k,v in _meta_directives(self.get('metadata')).items() if k not in cmts}
+        self['_meta_names_'] = set(meta)
+        self['_directives_'] = cmts | meta
     return dict(self['_directives_'])
 
 # %% #530674c3
+def _write_directives(cell, items, quarto=False):
+    dirs,code = cell._partition()
+    lines = [o for o in dirs if _cell_mgc.match(o)]
+    lines.extend(_dir_line(k, v, cell.lang_, quarto) for k,v in items)
+    cell.set_source(lines + code)
+
 def _directives_set(self, d):
     if d == self.directives: return
     mnames = self['_meta_names_']
     meta = {k:_unparse_dir(v) for k,v in d.items() if k in mnames}
-    lines = [_dir_line(k, v, self.lang_) for k,v in d.items() if k not in mnames]
-    if meta:
-        if self.get('metadata') is None: self['metadata'] = AttrDict()
-        self['metadata']['nbdev'] = meta
-    elif 'nbdev' in (self.get('metadata') or {}): del self['metadata']['nbdev']
-    dirs,code = self._partition()
-    self.set_source(''.join([o for o in dirs if _cell_mgc.match(o)] + lines + code))
+    if meta: self['metadata']['nbdev'] = meta
+    elif metadata := self.get('metadata'): metadata.pop('nbdev', None)
+    _write_directives(self, ((k,v) for k,v in d.items() if k not in mnames))
 
 NbCell.directives = property(_directives_get, _directives_set)
 
@@ -285,10 +311,7 @@ def has_directive(self:NbCell, name): return self.directive(name) is not None
 @patch
 def remove_directives(self:NbCell, quarto=False):
     "Strip directives from source, keeping cell magics; with `quarto`, instead materialize every directive (metadata included) as a Quarto option line"
-    dirs,code = self._partition()
-    keep = [o for o in dirs if _cell_mgc.match(o)]
-    if quarto: keep += [_dir_line(k, v, self.lang_, quarto=True) for k,v in self.directives.items()]
-    self.set_source(''.join(keep + code))
+    _write_directives(self, self.directives.items() if quarto else (), quarto)
 
 # %% #7c7bab22
 def _split_mime(data):
@@ -442,6 +465,7 @@ def diff_cells(
 
 # %% #86453c0f
 def _is_text(x): return isinstance(x,str) or (isinstance(x,list) and all(isinstance(o,str) for o in x))
+def _valid_count(o): return 'execution_count' in o and isinstance(o['execution_count'], int|None)
 
 def _output_err(o):
     "Error message for structural problems in code cell output `o`, or None if fine"
@@ -453,7 +477,7 @@ def _output_err(o):
     elif ot in ('display_data','execute_result'):
         for k in ('data', 'metadata'):
             if not isinstance(o.get(k), dict): return f"{ot} requires a {k} dict"
-        if ot=='execute_result' and ('execution_count' not in o or not (o['execution_count'] is None or isinstance(o['execution_count'], int))):
+        if ot=='execute_result' and not _valid_count(o):
             return "execute_result requires an int or None execution_count"
     elif ot=='error':
         if not (isinstance(o.get('ename'), str) and isinstance(o.get('evalue'), str)): return "error requires str ename and evalue"
@@ -477,27 +501,35 @@ def validate_cell(cell, idx=None):
     return cell
 
 # %% #4feeeb97
+def _duplicates(cells):
+    "Yield cells with repeated ids. If the caller assigns a new id, count it as seen too."
+    seen = set()
+    for c in cells:
+        if c.get('id') in seen: yield c
+        seen.add(c.get('id'))
+
 def validate_nb(nb):
     "Raise `ValueError` for structural problems in notebook `nb`; returns it unchanged if fine"
     if k := first(k for k in ('cells','metadata','nbformat') if k not in nb): raise ValueError(f"notebook requires {k!r}")
     for i,c in enumerate(nb['cells']): validate_cell(c, i)
-    ids = [c.get('id') for c in nb['cells'] if c.get('id')]
-    if dups := {o for o in ids if ids.count(o)>1}: raise ValueError(f"duplicate cell id(s): {', '.join(sorted(dups))}")
+    dups = {c['id'] for c in _duplicates(nb['cells']) if c.get('id')}
+    if dups: raise ValueError(f"duplicate cell id(s): {', '.join(sorted(dups))}")
     return nb
 
 # %% #d38902eb
 def _repair_outputs(cell, where):
+    "Repair missing metadata and counts. Report discarded outputs by their original positions in the cell."
     res, outs = [], []
     for j,o in enumerate(cell['outputs']):
-        if isinstance(o, dict):
-            ot = o.get('output_type')
-            if ot in ('display_data','execute_result') and not isinstance(o.get('metadata'), dict):
-                o['metadata'] = {}
-                res.append(f"{where} output {j}: set metadata")
-            if ot=='execute_result' and ('execution_count' not in o or not (o['execution_count'] is None or isinstance(o['execution_count'], int))):
-                o['execution_count'] = None
-                res.append(f"{where} output {j}: set execution_count")
-        if msg := _output_err(o): res.append(f"{where} output {j}: removed output ({msg})")
+        loc = f"{where} output {j}"
+        ot = o.get('output_type') if isinstance(o, dict) else None
+        if ot in ('display_data','execute_result') and not isinstance(o.get('metadata'), dict):
+            o['metadata'] = {}
+            res.append(f"{loc}: set metadata")
+        if ot=='execute_result' and not _valid_count(o):
+            o['execution_count'] = None
+            res.append(f"{loc}: set execution_count")
+        if msg := _output_err(o): res.append(f"{loc}: removed output ({msg})")
         else: outs.append(o)
     cell['outputs'] = outs
     return res
@@ -537,12 +569,14 @@ def repair_nb(nb):
             nb[k] = v
             res.append(f"added notebook {k}")
     for i,c in enumerate(nb['cells']): res += repair_cell(c, i)
-    seen = set()
-    for c in nb['cells']:
-        if (i := c.get('id')) in seen:
-            c['id'] = rtoken_hex(4)
-            res.append(f"cell {i}: duplicate id, regenerated as {c['id']}")
-        seen.add(c.get('id'))
+    return res + repair_cell_ids(nb['cells'])
+
+def repair_cell_ids(cells):
+    "Give repeated cell ids fresh values, keeping the first occurrence. Return the repair log."
+    res = []
+    for c in _duplicates(cells):
+        old,c['id'] = c.get('id'),rtoken_hex(4)
+        res.append(f"cell {old}: duplicate id, regenerated as {c['id']}")
     return res
 
 # %% #530b9cd1
@@ -992,14 +1026,21 @@ async def run_cell(
 # %% #ec976147
 def _msg_type(msg): return msg.get('msg_type') or msg['header']['msg_type']
 
+def _msg_output(mt, c):
+    "Convert message content to a notebook output, or return None for non-output messages."
+    if mt=='stream': return mk_stream(c['name'], c['text'])
+    if mt=='error': return dict(output_type=mt, ename=c['ename'], evalue=c['evalue'], traceback=c['traceback'])
+    if mt in ('display_data', 'execute_result'):
+        out = dict(output_type=mt, metadata=c.get('metadata') or {}, data=c['data'])
+        if mt=='execute_result': out['execution_count'] = c.get('execution_count')
+        return out
+
 def msg2out(msg):
     "nbformat-style output dict for Jupyter iopub message dict `msg`"
-    mt,c = _msg_type(msg),msg['content']
-    if mt=='stream': return dict(output_type=mt, name=c['name'], text=c['text'])
-    if mt=='error': return dict(output_type=mt, ename=c['ename'], evalue=c['evalue'], traceback=c['traceback'])
-    if mt=='execute_result': return dict(output_type=mt, metadata=c.get('metadata') or {}, data=c['data'], execution_count=c.get('execution_count'))
-    if mt=='display_data': return dict(output_type=mt, metadata=c.get('metadata') or {}, data=c['data'])
-    raise ValueError(f'Unrecognized output msg type: {mt!r}')
+    mt = _msg_type(msg)
+    out = _msg_output(mt, msg['content'])
+    if out is None: raise ValueError(f'Unrecognized output msg type: {mt!r}')
+    return out
 
 # %% #2c1dc951
 def apply_out_msg(
@@ -1010,19 +1051,22 @@ def apply_out_msg(
     trunc=None, # Optional transform applied to each new or merged output dict
 ) -> bool: # Updated `clear_pending` state
     "Apply Jupyter iopub message `msg` to `outputs` in place; handles `clear_output`, `update_display_data`, and stream coalescing"
-    mt = _msg_type(msg)
+    mt,c = _msg_type(msg),msg.get('content') or {}
     if mt=='clear_output':
-        if not (wait := bool(nested_idx(msg, 'content', 'wait'))): outputs.clear()
+        if not (wait := bool(c.get('wait'))): outputs.clear()
         return wait
-    if mt not in ('stream', 'execute_result', 'display_data', 'update_display_data', 'error'): return clear_pending
+    isupd = mt=='update_display_data'
+    out = _msg_output('display_data' if isupd else mt, c)
+    if out is None: return clear_pending
     if clear_pending: outputs.clear()
-    did,isupd = nested_idx(msg, 'content', 'transient', 'display_id'), mt=='update_display_data'
-    out = msg2out(msg | dict(msg_type='display_data') if isupd else msg)
-    if mt=='stream' and outputs and (prev := outputs[-1]).get('output_type')=='stream' and prev.get('name')==out['name']:
-        txt = join_out(prev['text']) + join_out(out['text'])
-        out = outputs.pop() | dict(text=txt.splitlines(True) if isinstance(prev['text'], list) else txt)
-    out = trunc(out) if trunc else out
-    out = out | dict(metadata=(out.get('metadata') or {}) | dict(did=did)) if did and 'metadata' in out else out
+    if mt=='stream' and outputs:
+        prev = outputs[-1]
+        if prev.get('output_type')=='stream' and prev.get('name')==out['name']:
+            txt = join_out(prev['text']) + join_out(out['text'])
+            out = outputs.pop() | dict(text=txt.splitlines(True) if isinstance(prev['text'], list) else txt)
+    did = nested_idx(c, 'transient', 'display_id')
+    if trunc: out = trunc(out)
+    if did and 'metadata' in out: out = out | dict(metadata=(out['metadata'] or {}) | dict(did=did))
     if isupd and did and (idxs := [i for i,o in enumerate(outputs) if nested_idx(o, 'metadata', 'did')==did]):
         for i in idxs: outputs[i] = copy.deepcopy(out) if len(idxs)>1 else out
     else: outputs.append(out)

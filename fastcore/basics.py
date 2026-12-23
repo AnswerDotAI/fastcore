@@ -162,25 +162,39 @@ def kindsort(ps):
     "Params sorted by `Parameter.kind`"
     return sorted(ps, key=lambda p: p.kind)
 
-def sig_with_params(sig, remove=None, **updates):
-    "Copy of `sig` with `remove`d params dropped and `updates` added, kind-sorted"
+def _sig_with_params(sig, remove, updates):
     sigd = dict(sig.parameters)
     for k in listify(remove): sigd.pop(k, None)
     sigd.update(updates)
     return sig.replace(parameters=kindsort(sigd.values()))
 
+def sig_with_params(sig, remove=None, **updates):
+    "Copy of `sig` with `remove`d params dropped and `updates` added, kind-sorted"
+    return _sig_with_params(sig, remove, updates)
+
 # %% #b5758ba3
+def _delegate_params(
+    to_f,             # Delegatee function
+    from_f,           # Function whose signature to update
+    keep,             # Retain **kwargs?
+    but:list=(),      # Params to exclude
+    sort_args=False  # Sort params alphabetically?
+):
+    "Expose the delegated parameters and remember the source of their docments."
+    if isinstance(but, str): but = re.split(', *', but)
+    sig = signature(from_f)
+    added = {k:v.replace(kind=Parameter.KEYWORD_ONLY) for k,v in signature(to_f).parameters.items()
+        if v.default is not Parameter.empty and k not in sig.parameters and k not in but}
+    if sort_args: added = dict(sorted(added.items()))
+    from_f.__signature__ = _sig_with_params(sig, None if keep else 'kwargs', added)
+    from_f.__delwraps__ = getattr(from_f, '__delwraps__', ()) + (to_f,)
+    if not keep: from_f.__delwrap__ = to_f
+    return added
+
 def fdelegates(to, keep=False, but=()):
     "Simplified `fastcore.meta.delegates` for regular functions"
-    if isinstance(but, str): but = re.split(', *', but)
     def _f(f):
-        sig = signature(f)
-        sigd = dict(sig.parameters)
-        new_params = {k:v.replace(kind=Parameter.KEYWORD_ONLY) for k,v in signature(to).parameters.items()
-            if v.default != Parameter.empty and k not in sigd and k not in but}
-        f.__signature__ = sig_with_params(sig, remove=None if keep else 'kwargs', **new_params)
-        f.__delwraps__ = getattr(f, '__delwraps__', ()) + (to,)
-        if not keep: f.__delwrap__ = to
+        _delegate_params(to, f, keep, but)
         return f
     return _f
 

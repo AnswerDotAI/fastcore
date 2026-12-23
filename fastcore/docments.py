@@ -162,12 +162,16 @@ def _get_comment(line, comments, parms, start):
         line -= 1
     return dedent('\n'.join(reversed(res))) if res else None
 
-def _get_full(p, docs, eval_str=False):
-    anno = p.annotation
-    if anno==empty:
-        if p.default is not empty and p.default is not None: anno = type(p.default)
-        elif eval_str: anno = None
-    return AttrDict(docment=docs.get(p.name), anno=anno, default=p.default, kind=p.kind)
+def _get_full(sig, docs, eval_str=False):
+    res = AttrDict()
+    for name,p in sig.parameters.items():
+        anno = p.annotation
+        if anno is empty:
+            if p.default is not empty and p.default is not None: anno = type(p.default)
+            elif eval_str: anno = None
+        res[name] = AttrDict(docment=docs.get(name), anno=anno, default=p.default, kind=p.kind)
+    if 'return' in docs: res['return'] = AttrDict(docment=docs['return'], anno=sig.return_annotation, default=empty)
+    return res
 
 # %% #a79599a4
 def _docment_srcs(s):
@@ -185,8 +189,9 @@ def _docment_srcs(s):
 # %% #dcd1bab9
 def _merge_comments(srcs, returns=True, args_kwargs=False):
     docs = {}
-    for obj in listify(srcs):
+    for obj in srcs:
         src,defn = _source_def(obj)
+        if '#' not in src: continue
         params = _param_locs(defn, returns, args_kwargs)
         if not params: continue
         comments = _comments(src)
@@ -203,11 +208,19 @@ def ann_parts(anno):
     return t, args[1:]
 
 # %% #1b4d817c
-def _merge_docs(dms, npdocs):
-    for nm,dm in dms.items():
-        if not dm.docment and (npdoc := npdocs['Returns'] if nm=='return' else npdocs['Parameters'].get(nm)):
-            dm.docment = '\n'.join(npdoc.desc)
-    return dms
+def _merge_docs(s, sig, comments, returns):
+    def description(name, anno):
+        doc = comments.get(name)
+        if doc is not None: return doc
+        return first(o for o in ann_parts(anno)[1] if isinstance(o, str))
+    docs = AttrDict({k:description(k, p.annotation) for k,p in sig.parameters.items()})
+    if returns: docs['return'] = description('return', sig.return_annotation)
+    if all(docs.values()): return docs
+    npdocs = parse_docstring(s)
+    for k,doc in docs.items():
+        if not doc and (npdoc := npdocs['Returns'] if k=='return' else npdocs['Parameters'].get(k)):
+            docs[k] = '\n'.join(npdoc.desc)
+    return docs
 
 # %% #9b62ab20
 def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False):
@@ -215,13 +228,9 @@ def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False):
     if isclass(s) and not is_dataclass(s) and s.__init__ is not object.__init__: s = s.__init__
     try: sig = signature_ex(s, eval_str=eval_str)
     except (ValueError, TypeError): return AttrDict()
-    docs = _merge_comments(_docment_srcs(s), returns=returns, args_kwargs=args_kwargs)
-    res = {k:_get_full(v, docs, eval_str=eval_str) for k,v in sig.parameters.items()}
-    if returns: res['return'] = AttrDict(docment=docs.get('return'), anno=sig.return_annotation, default=empty)
-    for dm in res.values():
-        if dm.docment is None: dm.docment = first(o for o in ann_parts(dm.anno)[1] if isinstance(o,str))
-    _merge_docs(res, parse_docstring(s))
-    return AttrDict(res if full else {k:v.docment for k,v in res.items()})
+    comments = _merge_comments(_docment_srcs(s), returns, args_kwargs)
+    docs = _merge_docs(s, sig, comments, returns)
+    return _get_full(sig, docs, eval_str) if full else docs
 
 # %% #40cdbeb2
 def sig_source(obj):
@@ -340,20 +349,20 @@ class DocmentList(_DocmentBase):
 # %% #cfcc46bf
 def _fmt_sig(name, params, ret_str, maxline, prefix='def'):
     "Format function signature with params and docment comments"
-    lines,curr = [],[]
+    lines,line = [],''
     for fmt,doc in params:
         comment = ' # ' + '\n    # '.join(doc.splitlines()) if doc else ''
-        if curr and len(', '.join(curr))+len(fmt)+len(comment.split('\n',1)[0])>maxline:
-            lines.append(', '.join(curr) + ',')
-            curr = []
-        curr.append(fmt)
-        if doc:
-            lines.append(', '.join(curr) + ',' + comment)
-            curr = []
-    if curr: lines.append(', '.join(curr))
-    pstr = '\n    '.join(lines)
-    if not pstr: return f"{prefix} {name}({ret_str}"
-    return f"{prefix} {name}(\n    {pstr}\n{ret_str}"
+        if line and len(line)+len(fmt)+len(comment.partition('\n')[0])>maxline:
+            lines.append(line+',')
+            line = ''
+        line = f'{line}, {fmt}' if line else fmt
+        if comment:
+            lines.append(line+','+comment)
+            line = ''
+    if line: lines.append(line)
+    body = '\n    '.join(lines)
+    if body: body = f'\n    {body}\n'
+    return f"{prefix} {name}({body}{ret_str}"
 
 # %% #4550820f
 def _fmt_default(o):
@@ -498,20 +507,24 @@ def split_first_para(
     s:str, # Docstring or Markdown text
 )->tuple[str, str]: # `(first_paragraph, rest)` with hard-wrapped prose lines in `first_paragraph` joined by spaces
     "Split `s` into its first paragraph (joining hard-wrapped plain-prose lines) and remaining lines"
-    blks = md_blocks(s or '')
-    i = next((i for i, b in enumerate(blks) if b.kind != 'blank'), None)
-    if i is None: return '', ''
-    b, rest = blks[i], [l for blk in blks[i+1:] for l in blk.lines]
-    if b.kind != 'para': return b.lines[0], '\n'.join(b.lines[1:] + rest)
+    lead,body,rest = _first_para(s)
+    return (lead or '') + body,rest
+
+def _first_para(s):
+    "Leading whitespace (None for non-prose), opening text and remaining lines."
+    blocks = iter(md_blocks(s or ''))
+    b = next((b for b in blocks if b.kind!='blank'), None)
+    if not b: return None,'',''
+    rest = [l for blk in blocks for l in blk.lines]
+    if b.kind!='para': return None,b.lines[0],'\n'.join(b.lines[1:] + rest)
     lead = b.lines[0][:len(b.lines[0]) - len(b.lines[0].lstrip())]
-    return lead + ' '.join(l.strip() for l in b.lines), '\n'.join(rest)
+    return lead,' '.join(l.strip() for l in b.lines),'\n'.join(rest)
 
 def _ital_first(s:str):
-    "Surround first paragraph with * for markdown italics, preserving leading spaces and unwrapping hard-wrapped prose"
-    b = first(b for b in md_blocks(s or '') if b.kind != 'blank')
-    if not b or b.kind != 'para': return s
-    p1, rest = split_first_para(s)
-    p1 = re.sub(r'^(\s*)(.*)$', r'\1*\2*', p1)
+    "Italicize the first paragraph unless the document opens with a non-prose block."
+    lead,body,rest = _first_para(s)
+    if lead is None: return s
+    p1 = f'{lead}*{body}*'
     return f'{p1}\n{rest}' if rest.strip() else p1
 
 # %% #c2aa24dd

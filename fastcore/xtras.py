@@ -1311,17 +1311,14 @@ def md_blocks(
     fm, tbl = _md_frontmatter(lines), _md_table_lines(lines)
     res, fence, doctest, split_next = [], None, False, False
     for i, l in enumerate(lines):
-        nf, ev, _ = _fence_step(l, fence)
-        if ev == 'open' or fence is not None:
-            if ev == 'open': res.append(MdBlock('fence', [l], i))
-            else: res[-1].lines.append(l)
-            fence, doctest, split_next = nf, False, False
-            continue
-        if not l.strip(): kind, doctest = 'blank', False
-        elif doctest or _is_md_block_line(lines, i, tbl, fm): kind, doctest = 'block', doctest or l.lstrip().startswith('>>>')
+        fence,ev,_ = _fence_step(l, fence)
+        if ev or fence: kind = 'fence'
+        elif not l.strip(): kind = 'blank'
+        elif doctest or _is_md_block_line(lines, i, tbl, fm): kind = 'block'
         else: kind = 'para'
-        if res and res[-1].kind == kind and not split_next: res[-1].lines.append(l)
-        else: res.append(MdBlock(kind, [l], i))
+        if not res or kind != res[-1].kind or ev == 'open' or split_next: res.append(MdBlock(kind, [], i))
+        res[-1].lines.append(l)
+        doctest = kind == 'block' and (doctest or l.lstrip().startswith('>>>'))
         split_next = kind == 'para' and l.endswith(('  ', '\\'))
     return res
 
@@ -1333,8 +1330,7 @@ def md_unwrap(
     out = []
     for kind, lines, _ in md_blocks(txt):
         if kind == 'para' and len(lines) > 1:
-            lead = lines[0][:len(lines[0]) - len(lines[0].lstrip())]
-            out.append(lead + ' '.join(l.strip() for l in lines))
+            out.append(' '.join([lines[0].rstrip(), *map(str.strip, lines[1:-1]), lines[-1].lstrip()]))
         else: out += lines
     return '\n'.join(out)
 

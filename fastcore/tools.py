@@ -52,28 +52,23 @@ def insert_line(
     return '\n'.join(lines)
 
 # %% #dc8ed4b7
-def _norm_lines(n:int, start:int=None, end:int=None):
-    "Normalize and validate line range; `None` start/end mean first/last line. Returns (start, end) or raises ValueError."
+def _end_line(n, end):
+    if end is None: return n
+    return n+end+1 if end < 0 else end
+
+def _edit_lines(text, start, end):
+    "Split text into lines and convert a 1-based inclusive range to Python slice bounds. Omitted bounds select the first or last line."
+    lines = text.splitlines(True)
+    n = len(lines)
     if start is None: start = 1
-    if end is None: end = n
-    if end < 0: end = n + end + 1
-    if not (1 <= start <= n): raise ValueError(f'Invalid start line {start}. Valid range: 1-{n}')
-    if not (start <= end <= n): raise ValueError(f'Invalid end line {end}. Valid range: {start}-{n}')
-    return start, end
+    end = _end_line(n, end)
+    if not 1 <= start <= n: raise ValueError(f'Invalid start line {start}. Valid range: 1-{n}')
+    if not start <= end <= n: raise ValueError(f'Invalid end line {end}. Valid range: {start}-{n}')
+    return lines,start-1,end
 
 def _matching_lines(lines, start, end, pattern, invert):
     pat = re.compile(pattern)
-    return [i for i in range(start-1,end) if bool(pat.search(lines[i])) != invert]
-
-# %% #de6955ee
-def _str_repl(s, old_str, new_str, n_matches=None, pat=None, label=''):
-    "Replace `old_str` (or compiled `pat`) in `s`, raising `ValueError` if absent"
-    def _err(): return ValueError(f"Failed to find {old_str!r}{label} in: {s[:200]!r}" + ('...' if len(s)>200 else ''))
-    if pat:
-        if not pat.search(s): raise _err()
-        return pat.sub(new_str, s, count=n_matches or 0)
-    if old_str not in s: raise _err()
-    return s.replace(old_str, new_str) if n_matches is None else s.replace(old_str, new_str, n_matches)
+    return (i for i in range(start,end) if bool(pat.search(lines[i])) != invert)
 
 # %% #c2764d2a
 def str_replace(
@@ -89,14 +84,17 @@ def str_replace(
 ):
     "Replace occurrence(s) of old_str with new_str"
     pat = re.compile(old_str) if use_regex else None
-    if not re_filter and start_line is None and end_line is None: return _str_repl(text, old_str, new_str, n_matches, pat)
-    lines = text.splitlines(True)
-    s,e = _norm_lines(len(lines), start_line, end_line)
+    def repl(s, label=''):
+        "Replace `old_str` (or compiled `pat`) in `s`, raising `ValueError` if absent"
+        if pat:
+            if pat.search(s): return pat.sub(new_str, s, count=n_matches or 0)
+        elif old_str in s: return s.replace(old_str, new_str, -1 if n_matches is None else n_matches)
+        raise ValueError(f"Failed to find {old_str!r}{label} in: {s[:200]!r}" + ('...' if len(s)>200 else ''))
+    if not re_filter and start_line is None and end_line is None: return repl(text)
+    lines,s,e = _edit_lines(text, start_line, end_line)
     if re_filter:
-        matched = _matching_lines(lines, s, e, re_filter, invert_filter)
-        if not matched: return text
-        for i in matched: lines[i] = _str_repl(lines[i], old_str, new_str, n_matches, pat, f' on line {i+1}')
-    else: lines[s-1:e] = [_str_repl(''.join(lines[s-1:e]), old_str, new_str, n_matches, pat, f' in lines {s}-{e}')]
+        for i in _matching_lines(lines, s, e, re_filter, invert_filter): lines[i] = repl(lines[i], f' on line {i+1}')
+    else: lines[s:e] = [repl(''.join(lines[s:e]), f' in lines {s+1}-{e}')]
     return ''.join(lines)
 
 # %% #15e1f6e9
@@ -137,10 +135,9 @@ def replace_lines(
 ):
     "Replace line range with new content; the defaults replace the entire contents"
     if not text: return new_content
-    lines = text.splitlines(keepends=True)
-    s,e = _norm_lines(len(lines), start_line, end_line)
+    lines,s,e = _edit_lines(text, start_line, end_line)
     if new_content and not new_content.endswith('\n'): new_content += '\n'
-    lines[s-1:e] = [new_content] if new_content else []
+    lines[s:e] = [new_content] if new_content else []
     return ''.join(lines)
 
 # %% #33ba0d24
@@ -153,13 +150,10 @@ def del_lines(
 ):
     "Delete line range; deletion is destructive, so both line numbers must be given explicitly (`1, -1` for all lines)"
     if start_line is None or end_line is None: raise ValueError('del_lines requires explicit start_line and end_line')
-    lines = text.splitlines(keepends=True)
-    s,e = _norm_lines(len(lines), start_line, end_line)
+    lines,s,e = _edit_lines(text, start_line, end_line)
     if re_filter:
-        matched = _matching_lines(lines, s, e, re_filter, invert_filter)
-        if not matched: return text
-        for i in matched: lines[i] = ''
-    else: del lines[s-1:e]
+        for i in _matching_lines(lines, s, e, re_filter, invert_filter): lines[i] = ''
+    else: del lines[s:e]
     return ''.join(lines)
 
 # %% #6274581f
@@ -290,8 +284,7 @@ def view_lines(
     "View a 1-based line range of `text` with optional line numbers or exhash addresses"
     lines = text.splitlines() if isinstance(text, str) else list(text)
     if not lines: return PrettyString('')
-    if end_line is None or end_line > len(lines): end_line = len(lines)
-    if end_line < 0: end_line = len(lines)+end_line+1
+    end_line = _end_line(len(lines), end_line)
     if not (1 <= start_line <= len(lines)): return f'error: Invalid start_line {start_line}. Valid range: 1-{len(lines)}'
     fmt = (lambda i,l: lnhash(i,l)+l) if lnhashs else (lambda i,l: f'{i}: {l}') if nums else (lambda i,l: l)
     return PrettyString('\n'.join(fmt(i,l) for i,l in enumerate(lines[start_line-1:end_line], start_line)))

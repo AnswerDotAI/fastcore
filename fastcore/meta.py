@@ -32,6 +32,7 @@ __all__ = ['test_sig', 'FixSigMeta', 'PrePostInitMeta', 'AutoInit', 'NewChkMeta'
 # %% #d26e95dd
 from .imports import *
 from .basics import *
+from .basics import _delegate_params
 from functools import wraps
 from inspect import signature, Parameter
 
@@ -132,17 +133,14 @@ def _del_funcs(
     return getattr(to_f,'__func__',to_f), getattr(from_f,'__func__',from_f)
 
 # %% #7341bbbc
-def _del_params(
-    to_f,            # Delegatee function
-    sig,             # Signature of decorated function
-    but:list=(),      # Params to exclude
-    sort_args=False  # Sort params alphabetically?
-):
-    "Get keyword-only params from `to_f` not already in `sig`, excluding `but`"
-    s2 = {k:v.replace(kind=Parameter.KEYWORD_ONLY) for k,v in inspect.signature(to_f).parameters.items()
-        if v.default != Parameter.empty and k not in sig.parameters and k not in but}
-    if sort_args: s2 = dict(sorted(s2.items()))
-    return s2
+def _delegate(to, f, keep=False, but=None, sort_args=False):
+    to_f,from_f = _del_funcs(to, f)
+    if hasattr(from_f, '__delwrap__'): return {}
+    added = _delegate_params(to_f, from_f, keep, but or (), sort_args)
+    if hasattr(from_f, '__annotations__'):
+        from_f.__annotations__.update({k:v for k,v in getattr(to_f, '__annotations__', {}).items() if k in added})
+    if not from_f.__doc__ and to_f.__doc__: from_f.__doc__ = to_f.__doc__
+    return added
 
 # %% #a621d150
 def delegates(
@@ -152,18 +150,8 @@ def delegates(
     sort_args=False # Sort arguments alphabetically, doesn't work with call_parse
 ):
     "Decorator: replace `**kwargs` in signature with params from `to`"
-    if isinstance(but,str) or but is None: but = re.split(', *', but or '')
     def _f(f):
-        to_f,from_f = _del_funcs(to, f)
-        if hasattr(from_f,'__delwrap__'): return f
-        sig = inspect.signature(from_f)
-        s2 = _del_params(to_f, sig, but, sort_args)
-        anno = {k:v for k,v in getattr(to_f, "__annotations__", {}).items() if k in s2}
-        from_f.__signature__ = sig_with_params(sig, remove=None if keep else 'kwargs', **s2)
-        from_f.__delwraps__ = getattr(from_f, '__delwraps__', ()) + (to_f,)
-        if not keep: from_f.__delwrap__ = to_f
-        if hasattr(from_f, '__annotations__'): from_f.__annotations__.update(anno)
-        if not from_f.__doc__ and to_f.__doc__: from_f.__doc__ = to_f.__doc__
+        _delegate(to, f, keep, but, sort_args)
         return f
     return _f
 
@@ -178,15 +166,10 @@ def method(f):
 def delegated(to:FunctionType=None, **kwargs):
     "Like `delegates` but also populates delegated default kwargs at call time"
     def _f(f):
-        _,from_f = _del_funcs(to, f)
-        orig = set(inspect.signature(from_f).parameters)
-        f = delegates(to, **kwargs)(f)
-        dflts = {k:v.default for k,v in inspect.signature(from_f).parameters.items()
-            if k not in orig and v.default != Parameter.empty}
+        defaults = {k:p.default for k,p in _delegate(to, f, **kwargs).items()}
         @wraps(f)
         def _inner(*args, **kwargs):
-            for k,v in dflts.items():
-                if k not in kwargs: kwargs[k] = v
+            for k,v in defaults.items(): kwargs.setdefault(k, v)
             return f(*args, **kwargs)
         return _inner
     return _f

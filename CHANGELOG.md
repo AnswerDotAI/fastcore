@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.35
+
+### New Features
+
+- Add `display_signature` and Python 3.13/3.14 compatibility fixes for annotations, iscoroutinefunction, `copy_func`, and `num_cpus` ([#1026](https://github.com/AnswerDotAI/fastcore/issues/1026))
+
+
 ## 2.3.34
 
 ### New Features

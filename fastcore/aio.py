@@ -32,7 +32,7 @@ __all__ = ['running_loop', 'run_sync', 'iter_sync', 'ctx_sync', 'athreaded', 'ma
            'stop_proc', 'aproc', 'Debounce', 'RingQueue', 'enable_async_magics', 'disable_async_magics']
 
 # %% #7e2193be
-import contextvars,threading
+import contextvars,inspect,threading
 from collections import deque
 from contextlib import contextmanager,asynccontextmanager,suppress
 from functools import wraps
@@ -153,9 +153,8 @@ def reawaitable(func:callable):
 def is_async_callable(obj):
     "Check if `obj` is an async callable, handling `partial` wrappers and callable instances"
     # Implementation from Starlette; Copyright © 2018, Encode OSS Ltd.
-    from asyncio import iscoroutinefunction
     while isinstance(obj, partial): obj = obj.func
-    return iscoroutinefunction(obj) or (callable(obj) and iscoroutinefunction(obj.__call__))
+    return inspect.iscoroutinefunction(obj) or (callable(obj) and inspect.iscoroutinefunction(obj.__call__))
 
 # %% #38b2fbf0
 async def to_aiter(items):

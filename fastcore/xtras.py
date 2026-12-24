@@ -1510,7 +1510,7 @@ def wrap_sync_async(
 ):
     "Wrap sync or async `func` with `on_call(execute, args, kwargs)`, preserving metadata and sync/async calling convention"
     import asyncio
-    if asyncio.iscoroutinefunction(func):
+    if inspect.iscoroutinefunction(func):
         @wraps(func)
         async def _f(*args, **kwargs): return await on_call(lambda: asyncio.ensure_future(func(*args, **kwargs)), args, kwargs)
         return _f

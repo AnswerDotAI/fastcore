@@ -43,22 +43,22 @@ __all__ = ['defaults', 'null', 'num_methods', 'rnum_methods', 'inum_methods', 'a
            'true', 'NullType', 'tonull', 'kindsort', 'sig_with_params', 'fdelegates', 'get_class', 'mk_class',
            'wrap_class', 'ignore_exceptions', 'exec_local', 'risinstance', 'ver2tuple', 'Inf', 'in_', 'ret_true',
            'ret_false', 'stop', 'gen', 'chunked', 'otherwise', 'custom_dir', 'adict', 'AttrDict', 'AttrDictDefault',
-           'NS', 'eval_type', 'type_hints', 'annotations', 'anno_ret', 'signature_ex', 'union2tuple', 'argnames',
-           'with_cast', 'store_attr', 'init_args', 'attrdict', 'properties', 'id_words', 'to_camel', 'to_pascal',
-           'to_kebab', 'to_snake', 'camel2words', 'camel2snake', 'snake2camel', 'humanize', 'class2attr', 'getcallable',
-           'getattrs', 'hasattrs', 'setattrs', 'try_attrs', 'DepProp', 'GetAttrBase', 'GetAttr', 'delegate_attr',
-           'ShowPrint', 'Int', 'Str', 'Float', 'partition', 'partition_dict', 'flatten', 'concat', 'strcat',
-           'detuplify', 'replicate', 'setify', 'merge', 'groupby', 'last_index', 'filter_dict', 'filter_keys',
-           'filter_values', 'cycle', 'zip_cycle', 'sorted_ex', 'not_', 'argwhere', 'filter_ex', 'range_of',
-           'renumerate', 'first', 'last', 'only', 'nested_attr', 'nested_setdefault', 'nested_callable', 'nested_idx',
-           'set_nested_idx', 'val2idx', 'uniqueify', 'loop_first_last', 'loop_first', 'loop_last', 'first_match',
-           'last_match', 'joins', 'merge_ranges', 'context_ranges', 'fastuple', 'bind', 'mapt', 'map_ex', 'compose',
-           'maps', 'partialler', 'instantiate', 'using_attr', 'negate', 'fail_clean', 'dstar', 'copy_func', 'patch_to',
-           'patch', 'extend_enum', 'compile_re', 'ImportEnum', 'StrEnum', 'str_enum', 'ValEnum', 'Stateful', 'NotStr',
-           'PrettyString', 'FullString', 'even_mults', 'num_cpus', 'add_props', 'str2bool', 'str2int', 'str2float',
-           'str2list', 'str2date', 'str2dt', 'to_bool', 'to_int', 'to_float', 'to_list', 'to_date', 'typed', 'exec_new',
-           'exec_import', 'xdumps', 'revive_dates', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'add', 'sub', 'mul', 'truediv',
-           'is_', 'is_not', 'mod']
+           'NS', 'eval_type', 'type_hints', 'annotations', 'anno_ret', 'signature_ex', 'display_signature',
+           'union2tuple', 'argnames', 'with_cast', 'store_attr', 'init_args', 'attrdict', 'properties', 'id_words',
+           'to_camel', 'to_pascal', 'to_kebab', 'to_snake', 'camel2words', 'camel2snake', 'snake2camel', 'humanize',
+           'class2attr', 'getcallable', 'getattrs', 'hasattrs', 'setattrs', 'try_attrs', 'DepProp', 'GetAttrBase',
+           'GetAttr', 'delegate_attr', 'ShowPrint', 'Int', 'Str', 'Float', 'partition', 'partition_dict', 'flatten',
+           'concat', 'strcat', 'detuplify', 'replicate', 'setify', 'merge', 'groupby', 'last_index', 'filter_dict',
+           'filter_keys', 'filter_values', 'cycle', 'zip_cycle', 'sorted_ex', 'not_', 'argwhere', 'filter_ex',
+           'range_of', 'renumerate', 'first', 'last', 'only', 'nested_attr', 'nested_setdefault', 'nested_callable',
+           'nested_idx', 'set_nested_idx', 'val2idx', 'uniqueify', 'loop_first_last', 'loop_first', 'loop_last',
+           'first_match', 'last_match', 'joins', 'merge_ranges', 'context_ranges', 'fastuple', 'bind', 'mapt', 'map_ex',
+           'compose', 'maps', 'partialler', 'instantiate', 'using_attr', 'negate', 'fail_clean', 'dstar', 'copy_func',
+           'patch_to', 'patch', 'extend_enum', 'compile_re', 'ImportEnum', 'StrEnum', 'str_enum', 'ValEnum', 'Stateful',
+           'NotStr', 'PrettyString', 'FullString', 'even_mults', 'num_cpus', 'add_props', 'str2bool', 'str2int',
+           'str2float', 'str2list', 'str2date', 'str2dt', 'to_bool', 'to_int', 'to_float', 'to_list', 'to_date',
+           'typed', 'exec_new', 'exec_import', 'xdumps', 'revive_dates', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'add',
+           'sub', 'mul', 'truediv', 'is_', 'is_not', 'mod']
 
 # %% #0e91ed82
 from .imports import *
@@ -417,9 +417,12 @@ class _SentinelEmpty:
 
 _sentinel_empty = _SentinelEmpty()
 
-def signature_ex(obj, eval_str:bool=False):
-    "Like `inspect.signature`, but a declared `Parameter.empty` default is kept as a default"
-    sig = signature(obj, eval_str=eval_str)
+def signature_ex(obj, eval_str:bool=False, *, display=False):
+    "Keep explicit `Parameter.empty` defaults. For display, leave unresolved annotations as forward references on Python 3.14+."
+    if display and sys.version_info >= (3,14):
+        from annotationlib import Format
+        sig = signature(obj, annotation_format=Format.FORWARDREF)
+    else: sig = signature(obj, eval_str=eval_str)
     dflts = getattr(obj, '__defaults__', None) or ()
     kwds = getattr(obj, '__kwdefaults__', None) or {}
     if not any(v is Parameter.empty for v in (*dflts, *kwds.values())): return sig
@@ -430,6 +433,12 @@ def signature_ex(obj, eval_str:bool=False):
     for k,d in kwds.items():
         if d is Parameter.empty: ps[k] = ps[k].replace(default=_sentinel_empty)
     return sig.replace(parameters=list(ps.values()))
+
+def display_signature(obj):
+    "The signature for completion or documentation, or `None` if unavailable"
+    if callable(obj):
+        try: return signature_ex(obj, display=True)
+        except (ValueError, TypeError): pass
 
 # %% #6d55bfb5
 def union2tuple(t):
@@ -472,13 +481,13 @@ def _store_attr(self, anno, **attrs):
 def store_attr(names=None, self=None, but='', cast=False, **attrs):
     "Store params named in comma-separated `names` from calling context into attrs in `self`"
     fr = sys._getframe(1)
-    args = argnames(fr, True)
+    args,loc = argnames(fr, True),fr.f_locals
     if self: args = ('self', *args)
-    else: self = fr.f_locals[args[0]]
+    else: self = loc[args[0]]
     anno = annotations(self) if cast else {}
     ns = re.split(', *', names) if names and isinstance(names, str) else getattr(self, '__slots__', args[1:]) if names is None else names
     but = re.split(', *', but) if isinstance(but, str) else but
-    attrs = {k:v for k,v in (attrs | {n:fr.f_locals[n] for n in ns}).items() if k not in but}
+    attrs = {k:v for k,v in (attrs | {n:loc[n] for n in ns}).items() if k not in but}
     return _store_attr(self, anno, **attrs)
 
 # %% #50b2c270
@@ -1197,8 +1206,9 @@ def copy_func(f):
     fn = FunctionType(f.__code__, f.__globals__, f.__name__, f.__defaults__, f.__closure__)
     fn.__kwdefaults__ = f.__kwdefaults__
     fn.__dict__.update(f.__dict__)
-    fn.__annotations__.update(f.__annotations__)
-    fn.__qualname__ = f.__qualname__
+    fn.__module__,fn.__qualname__,fn.__doc__ = f.__module__,f.__qualname__,f.__doc__
+    if hasattr(f, '__type_params__'): fn.__type_params__ = f.__type_params__
+    fn.__annotations__ = f.__annotations__.copy()
     return fn
 
 # %% #fbae696c
@@ -1209,7 +1219,6 @@ class _clsmethod:
 # %% #3f2733ef
 def _copy_method(f, cls, name):
     method = copy_func(f)
-    for attr in functools.WRAPPER_ASSIGNMENTS: setattr(method, attr, getattr(f, attr))
     method.__name__,method.__qualname__ = name,f"{cls.__name__}.{name}"
     method.__code__ = method.__code__.replace(co_qualname=method.__qualname__)
     return method
@@ -1355,8 +1364,9 @@ def even_mults(start, stop, n):
 
 # %% #709d6980
 def num_cpus():
-    "Get number of cpus"
-    try:                   return len(os.sched_getaffinity(0))
+    "Number of CPUs available to this process"
+    if hasattr(os, 'process_cpu_count'): return os.process_cpu_count()
+    try: return len(os.sched_getaffinity(0))
     except AttributeError: return os.cpu_count()
 
 defaults.cpus = num_cpus()

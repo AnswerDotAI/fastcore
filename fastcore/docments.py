@@ -223,10 +223,10 @@ def _merge_docs(s, sig, comments, returns):
     return docs
 
 # %% #9b62ab20
-def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False):
+def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False, *, display=False):
     "Get parameter and return documentation from comments, `Annotated` metadata, and NumPy docstrings"
     if isclass(s) and not is_dataclass(s) and s.__init__ is not object.__init__: s = s.__init__
-    try: sig = signature_ex(s, eval_str=eval_str)
+    try: sig = signature_ex(s, eval_str=eval_str, display=display)
     except (ValueError, TypeError): return AttrDict()
     comments = _merge_comments(_docment_srcs(s), returns, args_kwargs)
     docs = _merge_docs(s, sig, comments, returns)
@@ -278,7 +278,7 @@ def _list2row(l:list): return '| '+' | '.join(_escape_markdown(_maybe_nm(o)) for
 # %% #44ac2e4f
 class _DocmentBase:
     def __init__(self, obj):
-        self.obj,self.dm = obj, docments(obj, full=True)
+        self.obj,self.dm = obj, docments(obj, full=True, display=True)
         if 'self' in self.dm: del self.dm['self']
     
     @property
@@ -474,11 +474,7 @@ def _unwrap_sym(sym):
 
 def can_render(sym):
     "Check if `sym` has a renderable signature"
-    sym = _unwrap_sym(sym)
-    try:
-        signature(sym, eval_str=True)
-        return True
-    except (ValueError, TypeError): return False
+    return display_signature(_unwrap_sym(sym)) is not None
 
 # %% #9de89cb6
 class ShowDocRenderer:
@@ -491,9 +487,7 @@ class ShowDocRenderer:
         self.nm = name or nm
         self.fn = nm if module in (None, '__main__', 'builtins') else f'{module}.{nm}'
         self.isfunc = inspect.isfunction(sym)
-        try: self.sig = signature(sym, eval_str=True)
-        except NameError: self.sig = signature(sym, eval_str=False)
-        except (ValueError,TypeError): self.sig = None
+        self.sig = display_signature(sym)
         try: self.dm = DocmentText(sym, maxline=maxline, docstring=False)
         except Exception as e:
             warnings.warn(f'docments unavailable for {self.nm}: {type(e).__name__}: {e}')

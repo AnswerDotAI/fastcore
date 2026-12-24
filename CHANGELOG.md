@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.36
+
+### Bug Fixes
+
+- Fix archive replacement, notebook validation and Python 3.14 type rendering ([#1027](https://github.com/AnswerDotAI/fastcore/pull/1027)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.35
 
 ### New Features

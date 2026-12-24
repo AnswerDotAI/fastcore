@@ -342,22 +342,20 @@ def untar_dir(fname, dest, rename=False, overwrite=False, uid=-1, gid=-1):
     import tempfile,shutil
     dest = Path(dest)
     with tempfile.TemporaryDirectory() as d:
-        out = Path(d)/remove_suffix(Path(fname).stem, '.tar')
+        out = Path(d)/Path(fname).stem.removesuffix('.tar')
         out.mkdir()
-        if rename: dest = dest/out.name
-        else:
-            src = _unpack(fname, out)
-            dest = dest/src.name
-        if dest.exists():
-            if overwrite: shutil.rmtree(dest) if dest.is_dir() else dest.unlink()
-            else: return dest
-        if rename: src = _unpack(fname, out)
-        shutil.move(str(src), dest)
+        target = dest/out.name
+        if rename and not overwrite and target.exists(): return target
+        src = _unpack(fname, out)
+        if not rename: target = dest/src.name
+        if overwrite: target.delete()
+        elif target.exists(): return target
+        shutil.move(str(src), target)
         if uid>-1 or gid>-1:
-            os.chown(dest, uid, gid)
-            if dest.is_dir():
-                for p in dest.rglob('*'): os.chown(p, uid, gid, follow_symlinks=False)
-        return dest
+            os.chown(target, uid, gid, follow_symlinks=False)
+            if not target.is_symlink() and target.is_dir():
+                for p in target.rglob('*'): os.chown(p, uid, gid, follow_symlinks=False)
+        return target
 
 # %% #ab91ee87
 def repo_details(url, default_owner=None):
@@ -536,15 +534,16 @@ def atomic_save(
     fn = Path(fn)
     if private: mkdir_private(fn.parent, uid=uid, gid=gid)
     else: fn.parent.mkdir_perms(parents=True, exist_ok=True, uid=uid, gid=gid)
-    f = _open_private(fn.parent, mode, private_mode(fn.parent), **kwargs) if private and perms is None else ntf(
-        mode=mode, dir=fn.parent, delete=False, suffix='tmp', **kwargs)
+    if private and perms is None: f = _open_private(fn.parent, mode, private_mode(fn.parent), **kwargs)
+    else: f = ntf(mode=mode, dir=fn.parent, delete=False, suffix='tmp', **kwargs)
+    tmp = Path(f.name)
     try:
         with f: yield f
-        if uid>-1 or gid>-1: os.chown(f.name, uid, gid)
-        if perms is not None: os.chmod(f.name, perms)
-        Path(f.name).rename(fn)
-    except:
-        Path(f.name).unlink(missing_ok=True)
+        if uid>-1 or gid>-1: os.chown(tmp, uid, gid)
+        if perms is not None: tmp.chmod(perms)
+        tmp.replace(fn)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
         raise
 
 # %% #52746e0e
@@ -1420,10 +1419,10 @@ def type2str(typ:type)->str:
     "Stringify `typ`"
     if typ is None or typ is NoneType: return 'None'
     if hasattr(typ, '__origin__'):
-        args = ", ".join(type2str(arg) for arg in typ.__args__)
-        if typ.__origin__ is Union: return f"Union[{args}]"
-        return f"{typ.__origin__.__name__}[{args}]"
-    elif isinstance(typ, type): return typ.__name__
+        args = map(type2str, typ.__args__)
+        if typ.__origin__ is Union: return ' | '.join(args)
+        return f"{typ.__origin__.__name__}[{', '.join(args)}]"
+    if isinstance(typ, type): return typ.__name__
     return str(typ)
 
 # %% #9ef13805

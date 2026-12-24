@@ -49,7 +49,7 @@ def insert_line(
     lines = text.splitlines()
     if not (0 <= insert_line <= len(lines)): raise ValueError(f'Invalid line {insert_line}. Valid range: 0-{len(lines)}')
     lines.insert(insert_line, new_str)
-    return '\n'.join(lines)
+    return '\n'.join(lines) + '\n'*text.endswith('\n')
 
 # %% #dc8ed4b7
 def _end_line(n, end):

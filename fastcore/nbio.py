@@ -227,11 +227,6 @@ def _meta_directives(meta):
 def _dir_attrs(meta): return {k:v or True for k,v in _meta_directives(meta).items()}
 def _unparse_dir(v): return 'true' if v=='' else v
 
-def _dir_line(k, v, lang, quarto=False):
-    "A canonical directive comment line; with `quarto`, bare directives render as `: true`"
-    if quarto: v = _unparse_dir(v)
-    return f"{langs[lang]}| {k}" + (f": {v}" if v else '') + '\n'
-
 # %% #726e4f03
 def dir_tag(meta):
     "A compact `[k k=v]` tag for cell metadata or a full `NbCell`, or `''` for no directives."
@@ -286,7 +281,9 @@ def _directives_get(self):
 def _write_directives(cell, items, quarto=False):
     dirs,code = cell._partition()
     lines = [o for o in dirs if _cell_mgc.match(o)]
-    lines.extend(_dir_line(k, v, cell.lang_, quarto) for k,v in items)
+    for k,v in items:
+        suffix = f': {_unparse_dir(v)}' if quarto or v else ''
+        lines.append(f'{langs[cell.lang_]}| {k}{suffix}\n')
     cell.set_source(lines + code)
 
 def _directives_set(self, d):
@@ -465,7 +462,9 @@ def diff_cells(
 
 # %% #86453c0f
 def _is_text(x): return isinstance(x,str) or (isinstance(x,list) and all(isinstance(o,str) for o in x))
-def _valid_count(o): return 'execution_count' in o and isinstance(o['execution_count'], int|None)
+def _valid_count(o):
+    n = o.get('execution_count', -1)
+    return n is None or type(n) is int and n>=0
 
 def _output_err(o):
     "Error message for structural problems in code cell output `o`, or None if fine"
@@ -478,7 +477,7 @@ def _output_err(o):
         for k in ('data', 'metadata'):
             if not isinstance(o.get(k), dict): return f"{ot} requires a {k} dict"
         if ot=='execute_result' and not _valid_count(o):
-            return "execute_result requires an int or None execution_count"
+            return "execute_result requires a nonnegative integer or None execution_count"
     elif ot=='error':
         if not (isinstance(o.get('ename'), str) and isinstance(o.get('evalue'), str)): return "error requires str ename and evalue"
         if not (isinstance(o.get('traceback'), list) and _is_text(o.get('traceback'))): return "error requires a traceback list of str"
@@ -494,7 +493,7 @@ def validate_cell(cell, idx=None):
     if not isinstance(cell.get('metadata'), dict): raise ValueError(f"{where}: metadata must be a dict")
     if ct=='code':
         if not isinstance(cell.get('outputs'), list): raise ValueError(f"{where}: code cell requires an outputs list")
-        if 'execution_count' not in cell: raise ValueError(f"{where}: code cell requires execution_count")
+        if not _valid_count(cell): raise ValueError(f"{where}: code cell requires execution_count to be a nonnegative integer or None")
         for j,o in enumerate(cell['outputs']):
             if msg := _output_err(o): raise ValueError(f"{where} output {j}: {msg}")
     elif k := first(k for k in ('outputs','execution_count') if k in cell): raise ValueError(f"{where}: {k} not allowed in a {ct} cell")
@@ -549,9 +548,9 @@ def repair_cell(cell, idx=None):
         if not isinstance(cell.get('outputs'), list):
             cell['outputs'] = []
             res.append(f"{where}: added outputs list")
-        if 'execution_count' not in cell:
+        if not _valid_count(cell):
             cell['execution_count'] = None
-            res.append(f"{where}: added execution_count")
+            res.append(f"{where}: set execution_count")
         res += _repair_outputs(cell, where)
     else:
         for k in ('outputs','execution_count'):

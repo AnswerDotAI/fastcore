@@ -177,15 +177,16 @@ def delegated(to:FunctionType=None, **kwargs):
 # %% #0d934a51
 def _funcs_kwargs(cls, as_method):
     old_init = cls.__init__
+    @use_kwargs(cls._methods)
+    @wraps(old_init)
     def _init(self, *args, **kwargs):
         for k in cls._methods:
             if (arg := kwargs.pop(k, None)) is None: continue
             if as_method or isinstance(arg, MethodType): arg = MethodType(getattr(arg, '__func__', arg), self)
             setattr(self, k, arg)
         old_init(self, *args, **kwargs)
-    functools.update_wrapper(_init, old_init)
-    cls.__init__ = use_kwargs(cls._methods)(_init)
-    if hasattr(cls, '__signature__'): cls.__signature__ = _rm_self(inspect.signature(cls.__init__))
+    cls.__init__ = _init
+    if hasattr(cls, '__signature__'): cls.__signature__ = _rm_self(signature(_init))
     return cls
 
 # %% #569a450d

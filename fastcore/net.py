@@ -12,21 +12,21 @@ Docs: https://fastcore.fast.ai/net.md"""
 __all__ = ['url_default_headers', 'ExceptionsHTTP', 'urlquote', 'urlwrap', 'urlopener', 'HTTP4xxClientError',
            'HTTP5xxServerError', 'urlopen', 'urlread', 'urljson', 'http_media_type', 'urlclean', 'urlretrieve',
            'urldest', 'urlsave', 'urlvalid', 'uds_url', 'split_uds_url', 'norm_uds_url', 'start_server', 'start_client',
-           'tobytes', 'http_response', 'recv_once', 'waitfor', 'is_port_free', 'free_port', 'wait_port_free',
-           'wait_port_free_async', 'can_connect', 'wait_port', 'wait_port_async', 'HTTP400BadRequestError',
-           'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError', 'HTTP403ForbiddenError', 'HTTP404NotFoundError',
-           'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError', 'HTTP407ProxyAuthRequiredError',
-           'HTTP408RequestTimeoutError', 'HTTP409ConflictError', 'HTTP410GoneError', 'HTTP411LengthRequiredError',
-           'HTTP412PreconditionFailedError', 'HTTP413PayloadTooLargeError', 'HTTP414URITooLongError',
-           'HTTP415UnsupportedMediaTypeError', 'HTTP416RangeNotSatisfiableError', 'HTTP417ExpectationFailedError',
-           'HTTP418AmAteapotError', 'HTTP421MisdirectedRequestError', 'HTTP422UnprocessableEntityError',
-           'HTTP423LockedError', 'HTTP424FailedDependencyError', 'HTTP425TooEarlyError', 'HTTP426UpgradeRequiredError',
-           'HTTP428PreconditionRequiredError', 'HTTP429TooManyRequestsError', 'HTTP431HeaderFieldsTooLargeError',
-           'HTTP451LegalReasonsError', 'HTTP500InternalServerError', 'HTTP501NotImplementedError',
-           'HTTP502BadGatewayError', 'HTTP503ServiceUnavailableError', 'HTTP504GatewayTimeoutError',
-           'HTTP505HTTPVersionNotSupportedError', 'HTTP506VariantAlsoNegotiatesError',
-           'HTTP507InsufficientStorageError', 'HTTP508LoopDetectedError', 'HTTP510NotExtendedError',
-           'HTTP511NetworkAuthenticationRequiredError']
+           'recv_exact', 'tobytes', 'http_response', 'recv_once', 'waitfor', 'is_port_free', 'free_port',
+           'wait_port_free', 'wait_port_free_async', 'can_connect', 'wait_port', 'wait_port_async',
+           'HTTP400BadRequestError', 'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError', 'HTTP403ForbiddenError',
+           'HTTP404NotFoundError', 'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError',
+           'HTTP407ProxyAuthRequiredError', 'HTTP408RequestTimeoutError', 'HTTP409ConflictError', 'HTTP410GoneError',
+           'HTTP411LengthRequiredError', 'HTTP412PreconditionFailedError', 'HTTP413PayloadTooLargeError',
+           'HTTP414URITooLongError', 'HTTP415UnsupportedMediaTypeError', 'HTTP416RangeNotSatisfiableError',
+           'HTTP417ExpectationFailedError', 'HTTP418AmAteapotError', 'HTTP421MisdirectedRequestError',
+           'HTTP422UnprocessableEntityError', 'HTTP423LockedError', 'HTTP424FailedDependencyError',
+           'HTTP425TooEarlyError', 'HTTP426UpgradeRequiredError', 'HTTP428PreconditionRequiredError',
+           'HTTP429TooManyRequestsError', 'HTTP431HeaderFieldsTooLargeError', 'HTTP451LegalReasonsError',
+           'HTTP500InternalServerError', 'HTTP501NotImplementedError', 'HTTP502BadGatewayError',
+           'HTTP503ServiceUnavailableError', 'HTTP504GatewayTimeoutError', 'HTTP505HTTPVersionNotSupportedError',
+           'HTTP506VariantAlsoNegotiatesError', 'HTTP507InsufficientStorageError', 'HTTP508LoopDetectedError',
+           'HTTP510NotExtendedError', 'HTTP511NetworkAuthenticationRequiredError']
 
 # %% #05c808e7
 from .utils import *
@@ -234,13 +234,15 @@ def start_server(port, host=None, dgram=False, reuse_addr=True, n_queue=None):
     "Create a `socket` server on `port`, with optional `host`, of type `dgram`"
     listen_args = [n_queue] if n_queue else []
     family,addr,typ = _socket_det(port,host,dgram)
-    if family==socket.AF_UNIX:
-        if os.path.exists(addr): os.unlink(addr)
-        assert not os.path.exists(addr), f"{addr} in use"
+    if reuse_addr and family==socket.AF_UNIX and os.path.exists(addr): os.unlink(addr)
     s = socket.socket(family, typ)
-    if reuse_addr and family==socket.AF_INET: s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.bind(addr)
-    s.listen(*listen_args)
+    try:
+        if reuse_addr and family==socket.AF_INET: s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(addr)
+        s.listen(*listen_args)
+    except BaseException:
+        s.close()
+        raise
     return s
 
 # %% #cbe4d49e
@@ -248,8 +250,22 @@ def start_client(port, host=None, dgram=False):
     "Create a `socket` client on `port`, with optional `host`, of type `dgram`"
     family,addr,typ = _socket_det(port,host,dgram)
     s = socket.socket(family, typ)
-    s.connect(addr)
+    try: s.connect(addr)
+    except BaseException:
+        s.close()
+        raise
     return s
+
+# %% #52f3cd73
+def recv_exact(sock, n):
+    "Read exactly `n` bytes from a stream socket or raise `ConnectionError` on premature EOF."
+    parts = []
+    while n:
+        chunk = sock.recv(n)
+        if not chunk: raise ConnectionError('peer closed before sending all bytes')
+        parts.append(chunk)
+        n -= len(chunk)
+    return b''.join(parts)
 
 # %% #0b3e0c77
 def tobytes(s:str)->bytes:
@@ -278,11 +294,12 @@ def recv_once(host:str='localhost', port:int=8000):
 
 # %% #8896fe36
 def waitfor(f, timeout=20, msg=None, delay=0.1):
-    "Call `f` every `delay`s until it returns truthy, raising `TimeoutError` with `msg` after `timeout` secs"
+    "Call `f` every `delay` seconds. Return its first truthy result or raise `TimeoutError` with `msg` after `timeout` seconds."
     end = time.monotonic()+timeout
-    while not f():
+    while not (res := f()):
         if time.monotonic()>end: raise TimeoutError(msg or f"Timeout after {timeout}s")
         time.sleep(min(delay, max(end-time.monotonic(), 0)))
+    return res
 
 # %% #38a94895
 def is_port_free(port, host='localhost'):

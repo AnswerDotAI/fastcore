@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.39
+
+### New Features
+
+- Expose AST helpers for string expressions and unpacked assignment names ([#1030](https://github.com/AnswerDotAI/fastcore/pull/1030)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.38
 
 ### Bug Fixes

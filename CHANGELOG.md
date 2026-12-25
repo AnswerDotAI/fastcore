@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.41
+
+### Breaking Changes
+
+- Retire deprecated exception helpers and simplify tool construction ([#1032](https://github.com/AnswerDotAI/fastcore/pull/1032)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.40
 
 ### New Features

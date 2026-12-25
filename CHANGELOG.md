@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.37
+
+### New Features
+
+- Add http_media_type and fix notebook updates and archive extraction ([#1028](https://github.com/AnswerDotAI/fastcore/pull/1028)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.36
 
 ### Bug Fixes

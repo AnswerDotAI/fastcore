@@ -10,9 +10,9 @@ Docs: https://fastcore.fast.ai/net.md"""
 
 # %% auto #0
 __all__ = ['url_default_headers', 'ExceptionsHTTP', 'urlquote', 'urlwrap', 'urlopener', 'HTTP4xxClientError',
-           'HTTP5xxServerError', 'urlopen', 'urlread', 'urljson', 'urlclean', 'urlretrieve', 'urldest', 'urlsave',
-           'urlvalid', 'uds_url', 'split_uds_url', 'norm_uds_url', 'start_server', 'start_client', 'tobytes',
-           'http_response', 'recv_once', 'waitfor', 'is_port_free', 'free_port', 'wait_port_free',
+           'HTTP5xxServerError', 'urlopen', 'urlread', 'urljson', 'http_media_type', 'urlclean', 'urlretrieve',
+           'urldest', 'urlsave', 'urlvalid', 'uds_url', 'split_uds_url', 'norm_uds_url', 'start_server', 'start_client',
+           'tobytes', 'http_response', 'recv_once', 'waitfor', 'is_port_free', 'free_port', 'wait_port_free',
            'wait_port_free_async', 'can_connect', 'wait_port', 'wait_port_async', 'HTTP400BadRequestError',
            'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError', 'HTTP403ForbiddenError', 'HTTP404NotFoundError',
            'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError', 'HTTP407ProxyAuthRequiredError',
@@ -147,6 +147,11 @@ def urljson(url, **kwargs):
     "Retrieve `url` and decode json"
     res = urlread(url, **kwargs)
     return json.loads(res) if res else {}
+
+# %% #43230282
+def http_media_type(response):
+    "Lowercase Content-Type without parameters, or an empty string when absent."
+    return (response.headers.get('content-type') or '').partition(';')[0].strip().lower()
 
 # %% #3e3afd8c
 def urlclean(url):

@@ -328,29 +328,24 @@ def loads_multi(s:str):
         yield obj
         s = s[pos:]
 
-# %% #ac84300c
-def _unpack(fname, out):
-    "Unpack archive `fname` into `out`, returning its sole entry if there is only one, else `out`"
-    import shutil
-    shutil.unpack_archive(str(fname), str(out))
-    ls = out.ls()
-    return ls[0] if len(ls) == 1 else out
-
 # %% #6f1e90e9
 def untar_dir(fname, dest, rename=False, overwrite=False, uid=-1, gid=-1):
     "untar `file` into `dest`, creating a directory if the root contains more than one item; recursively chown if `uid`/`gid` set"
     import tempfile,shutil
     dest = Path(dest)
+    name = Path(fname).stem.removesuffix('.tar')
+    target = dest/name
+    if rename and not overwrite and target.exists(): return target
     with tempfile.TemporaryDirectory() as d:
-        out = Path(d)/Path(fname).stem.removesuffix('.tar')
-        out.mkdir()
-        target = dest/out.name
-        if rename and not overwrite and target.exists(): return target
-        src = _unpack(fname, out)
+        out = mkdir(Path(d)/name)
+        shutil.unpack_archive(fname, out)
+        entries = out.ls(n_max=2)
+        src = entries[0] if len(entries)==1 else out
         if not rename: target = dest/src.name
         if overwrite: target.delete()
         elif target.exists(): return target
-        shutil.move(str(src), target)
+        dest.mkdir(parents=True, exist_ok=True)
+        shutil.move(src, target)
         if uid>-1 or gid>-1:
             os.chown(target, uid, gid, follow_symlinks=False)
             if not target.is_symlink() and target.is_dir():

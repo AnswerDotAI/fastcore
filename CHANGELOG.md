@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.40
+
+### New Features
+
+- Add shared database helpers and exact socket reads ([#1031](https://github.com/AnswerDotAI/fastcore/pull/1031)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.39
 
 ### New Features

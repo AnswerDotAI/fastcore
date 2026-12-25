@@ -13,7 +13,7 @@ import ast, re, os, importlib.util, importlib.machinery
 from ast import parse, unparse
 from inspect import signature, getsource
 from .utils import *
-from .pyparse import decor_id, patch_targets
+from .pyparse import decor_id, patch_targets, str_expr
 
 # %% #444ab985
 def imp_mod(module_path, package=None):
@@ -75,9 +75,8 @@ def _is_empty_class(node):
     if not isinstance(node, ast.ClassDef): return False
     if len(node.body) != 1: return False
     child = node.body[0]
-    if isinstance(child, ast.Pass): return True
-    if isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant) and (child.value.value is ... or isinstance(child.value.value, str)): return True
-    return False
+    if isinstance(child, ast.Pass) or str_expr(child) is not None: return True
+    return isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant) and child.value.value is ...
 
 # %% #7f34cb57-c780-44a3-b7e8-99d763e51211
 def _add_patched_node_to_parent(node, parent):
@@ -137,7 +136,7 @@ def ast_args(func):
 
 # %% #c7e1ee39
 def _body_ellip(n: ast.AST):
-    stidx = 1 if isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant) and isinstance(n.body[0].value.value, str) else 0
+    stidx = 1 if str_expr(n.body[0]) is not None else 0
     n.body[stidx:] = [ast.Expr(ast.Constant(...))]
 
 # %% #741c3d0b

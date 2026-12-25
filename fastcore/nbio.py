@@ -18,9 +18,9 @@ __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace',
            'find_id', 'view_cell', 'cell_edit', 'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell',
            'repair_nb', 'repair_cell_ids', 'preferred_out', 'join_out', 'mk_stream', 'mk_error', 'mk_result',
            'mk_display', 'concat_streams', 'preferred_msg_out', 'render_output', 'render_outputs', 'render_text',
-           'item2xml', 'cell2xml', 'cells2xml', 'Notebook', 'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found',
-           'FoundCells', 'find_cells', 'deep_merge', 'update_cell', 'is_export_call', 'fm_default_eval',
-           'does_cell_eval', 'select_cells', 'run_cell', 'msg2out', 'apply_out_msg', 'msgs2outs']
+           'item2xml', 'cell2xml', 'cells2xml', 'Notebook', 'insert_idx', 'move_items', 'prev_line', 'CellRow',
+           'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge', 'update_cell', 'is_export_call',
+           'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out', 'apply_out_msg', 'msgs2outs']
 
 # %% #954ca1aa
 from .basics import *
@@ -765,17 +765,19 @@ def _cell_method(f):
 for _f in (insert_line, str_replace, strs_replace, replace_lines, del_lines, ast_replace): setattr(NbCell, _f.__name__, _cell_method(_f))
 
 # %% #161b6662
+def insert_idx(items, idx=None, after=None, before=None, unit='item'):
+    "Insertion position in `items`. An anchor (object, id or unique prefix) overrides `idx`, which defaults to the end."
+    ref = after if after is not None else before
+    if ref is None: return len(items) if idx is None else idx
+    if isinstance(ref, str): ref = find_id(items, ref, unit)
+    return items.index(ref) + (after is not None)
+
 @patch
 def add(self:Notebook, source, cell_type='code', idx=None, after=None, before=None, **kwargs):
     "Add a new cell with `source` at `idx` (default: end), or `after`/`before` a cell id"
-    if after: idx = next((i for i,c in enumerate(self.cells) if c.id==after), None)
-    if idx is None and after: raise KeyError(after)
-    if idx is not None: idx += 1
-    elif before: idx = next((i for i,c in enumerate(self.cells) if c.id==before), None)
-    if idx is None and before: raise KeyError(before)
+    pos = insert_idx(self.cells, idx, after, before, 'cell')
     c = mk_cell(source, cell_type=cell_type, **kwargs)
-    if idx is None: self.cells.append(c)
-    else: self.cells.insert(idx, c)
+    self.cells.insert(pos, c)
     return c
 
 # %% #8ad4e43b
@@ -786,16 +788,22 @@ def md(self:Notebook, source, **kwargs):
     return self.add(source, cell_type='markdown', **kwargs)
 
 # %% #63ba4a93
+def move_items(items, moved, after=None, before=None, unit='item'):
+    "Move the sequence `moved` within `items`, applying the new order only when the destination resolves."
+    dest = insert_idx(items, after=after, before=before, unit=unit)
+    order = list(items)
+    for o in moved:
+        src = order.index(o)
+        order.pop(src)
+        if src<dest: dest -= 1
+    order[dest:dest] = moved
+    items[:] = order
+
 @patch
 def move(self:Notebook, src_ids, after=None, before=None):
     "Move cells with `src_ids` after/before a cell id, or to end"
     cells = [self[k] for k in listify(src_ids)]
-    for c in cells: self.cells.remove(c)
-    if after: idx = next((i+1 for i,c in enumerate(self.cells) if c.id==after), None)
-    elif before: idx = next((i for i,c in enumerate(self.cells) if c.id==before), None)
-    else: idx = len(self.cells)
-    if idx is None: raise KeyError(after or before)
-    for i,c in enumerate(cells): self.cells.insert(idx+i, c)
+    move_items(self.cells, cells, after, before, 'cell')
 
 # %% #e064c39e
 @patch

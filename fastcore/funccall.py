@@ -245,36 +245,37 @@ async def call_func_async(fc_name, fc_inputs, ns=None, raise_on_err=True):
         else: return traceback.format_exc()
 
 # %% #5a2588d5
-type_map = dict(string=str, boolean=bool, integer=int, number=float, array=list, object=dict)
+type_map = {v:k for k,v in _tmap.items()}
 
 def mk_param(orig, props, req, pynm=None):
     "Create a `Parameter` for `orig` with schema `props`"
     pynm = ifnone(pynm, orig)
-    kind = Parameter.POSITIONAL_OR_KEYWORD if orig in req else Parameter.KEYWORD_ONLY
-    default = Parameter.empty if orig in req else props.get('default')
-    if props.get('type') == 'array' and 'items' in props:
-        item_type = type_map.get(props['items'].get('type'), Any)
-        anno = list[item_type]
-    else: anno = type_map.get(props.get('type'), Any)
+    if orig in req: kind,default = Parameter.POSITIONAL_OR_KEYWORD,Parameter.empty
+    else: kind,default = Parameter.KEYWORD_ONLY,props.get('default')
+    anno = type_map.get(props.get('type'), Any)
+    if anno is list and 'items' in props: anno = list[type_map.get(props['items'].get('type'), Any)]
     if (d := props.get('description')): anno = Annotated[anno, d]
     return Parameter(pynm, kind, default=default, annotation=anno)
 
 # %% #a8befff6
-def schema2sig(tool):
-    "Convert json schema `tool` to a `Signature`"
-    props, req = tool.inputSchema['properties'], tool.inputSchema.get('required', [])
+def _tool_sig(tool):
+    schema = tool.inputSchema
+    props,req = schema['properties'],set(schema.get('required', ()))
     py2orig = _nm_map(props)
-    params = sorted([mk_param(orig, props[orig], req, pynm) for pynm, orig in py2orig.items()], key=lambda p: p.kind)
-    return Signature(params)
+    params = [mk_param(orig, props[orig], req, pynm) for pynm,orig in py2orig.items()]
+    return Signature(sorted(params, key=lambda p: p.kind)),py2orig
+
+def schema2sig(tool):
+    "Convert JSON schema `tool` to a `Signature`"
+    return _tool_sig(tool)[0]
 
 # %% #bb16561a
 def mk_tool(dispfn, tool):
     "Create a callable function from a JSON schema tool definition"
-    sig = schema2sig(tool)
-    py2orig = _nm_map(tool.inputSchema['properties'])
+    sig,py2orig = _tool_sig(tool)
     def fn(*args, **kwargs):
         bound = sig.bind(*args, **kwargs)
-        kwargs = {py2orig.get(k, k):v for k,v in bound.arguments.items()}
+        kwargs = {py2orig[k]:v for k,v in bound.arguments.items()}
         return dispfn(tool.name, **kwargs)
     fn.__doc__ = tool.description
     fn.__signature__ = sig

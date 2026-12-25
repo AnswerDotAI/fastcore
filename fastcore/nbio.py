@@ -516,18 +516,23 @@ def validate_nb(nb):
     return nb
 
 # %% #d38902eb
+def _repair_fields(o, where, counted):
+    res = []
+    if not isinstance(o.get('metadata'), dict):
+        o['metadata'] = {}
+        res.append(f"{where}: set metadata")
+    if counted and not _valid_count(o):
+        o['execution_count'] = None
+        res.append(f"{where}: set execution_count")
+    return res
+
 def _repair_outputs(cell, where):
     "Repair missing metadata and counts. Report discarded outputs by their original positions in the cell."
     res, outs = [], []
     for j,o in enumerate(cell['outputs']):
         loc = f"{where} output {j}"
         ot = o.get('output_type') if isinstance(o, dict) else None
-        if ot in ('display_data','execute_result') and not isinstance(o.get('metadata'), dict):
-            o['metadata'] = {}
-            res.append(f"{loc}: set metadata")
-        if ot=='execute_result' and not _valid_count(o):
-            o['execution_count'] = None
-            res.append(f"{loc}: set execution_count")
+        if ot in ('display_data','execute_result'): res += _repair_fields(o, loc, ot=='execute_result')
         if msg := _output_err(o): res.append(f"{loc}: removed output ({msg})")
         else: outs.append(o)
     cell['outputs'] = outs
@@ -536,21 +541,17 @@ def _repair_outputs(cell, where):
 # %% #1e0fa8a3
 def repair_cell(cell, idx=None):
     "Fix deterministic structural problems in `cell`, returning a list of repairs made"
-    res,where = [],f"cell {cell.get('id', idx)}"
+    where = f"cell {cell.get('id', idx)}"
+    code = cell.get('cell_type')=='code'
+    res = _repair_fields(cell, where, code)
     src = cell.get('source', '')
     if not _is_text(src):
         cell['source'] = ''.join(map(str, listify(src)))
         res.append(f"{where}: coerced source to text")
-    if not isinstance(cell.get('metadata'), dict):
-        cell['metadata'] = {}
-        res.append(f"{where}: set metadata")
-    if cell.get('cell_type')=='code':
+    if code:
         if not isinstance(cell.get('outputs'), list):
             cell['outputs'] = []
             res.append(f"{where}: added outputs list")
-        if not _valid_count(cell):
-            cell['execution_count'] = None
-            res.append(f"{where}: set execution_count")
         res += _repair_outputs(cell, where)
     else:
         for k in ('outputs','execution_count'):
@@ -928,13 +929,13 @@ def update_cell(
     def _snap(): return f"{to_xml(cell2xml(c, incl_out=False))}\nmeta: {dict(sorted(c.get('metadata',{}).items()))}"
     before = _snap()
     for k,v in kwargs.items(): c[k] = v
-    if mergemeta is not None: c.metadata = deep_merge(dict(c.get('metadata',{})), mergemeta)
+    if mergemeta is not None: c.metadata = deep_merge(c.get('metadata',{}), mergemeta)
     if export is not None:
         d = c.directives
-        if export: d.setdefault('export', '')
-        else:
-            d.pop('export', None)
-            d.pop('exports', None)
+        active = d.keys() & {'export', 'exports'}
+        if not export:
+            for k in active: del d[k]
+        elif not active: d['export'] = ''
         c.directives = d
     repair_cell(c)
     validate_cell(c)
@@ -1052,23 +1053,26 @@ def apply_out_msg(
     "Apply Jupyter iopub message `msg` to `outputs` in place; handles `clear_output`, `update_display_data`, and stream coalescing"
     mt,c = _msg_type(msg),msg.get('content') or {}
     if mt=='clear_output':
-        if not (wait := bool(c.get('wait'))): outputs.clear()
-        return wait
+        if c.get('wait'): return True
+        outputs.clear()
+        return False
     isupd = mt=='update_display_data'
     out = _msg_output('display_data' if isupd else mt, c)
     if out is None: return clear_pending
     if clear_pending: outputs.clear()
+    replace_at = ()
     if mt=='stream' and outputs:
         prev = outputs[-1]
         if prev.get('output_type')=='stream' and prev.get('name')==out['name']:
             txt = join_out(prev['text']) + join_out(out['text'])
-            out = outputs.pop() | dict(text=txt.splitlines(True) if isinstance(prev['text'], list) else txt)
-    did = nested_idx(c, 'transient', 'display_id')
+            out = dict(prev, text=txt.splitlines(True) if isinstance(prev['text'], list) else txt)
+            replace_at = (-1,)
     if trunc: out = trunc(out)
-    if did and 'metadata' in out: out = out | dict(metadata=(out['metadata'] or {}) | dict(did=did))
-    if isupd and did and (idxs := [i for i,o in enumerate(outputs) if nested_idx(o, 'metadata', 'did')==did]):
-        for i in idxs: outputs[i] = copy.deepcopy(out) if len(idxs)>1 else out
-    else: outputs.append(out)
+    if did := nested_idx(c, 'transient', 'display_id'):
+        if 'metadata' in out: out = dict(out, metadata=dict(out['metadata'] or {}, did=did))
+        if isupd: replace_at = [i for i,o in enumerate(outputs) if nested_idx(o, 'metadata', 'did')==did]
+    if not replace_at: outputs.append(out)
+    for i in replace_at: outputs[i] = copy.deepcopy(out) if len(replace_at)>1 else out
     return False
 
 # %% #93ad1d27

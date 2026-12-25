@@ -24,7 +24,7 @@ __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace',
 
 # %% #954ca1aa
 from .basics import *
-from .xtras import dict2obj,frontmatter,frontmatter_lines,rtoken_hex,clean_cli_output,str_diff,truncstr
+from .xtras import dict2obj,obj2dict,frontmatter,frontmatter_lines,rtoken_hex,clean_cli_output,str_diff,truncstr
 from .imports import *
 from .ansi import ansi2html
 from .meta import delegates,splice_sig
@@ -332,7 +332,7 @@ def nb2dict(d, k=None):
     if k=='cells' and isinstance(d, list): d = list(map(_split_cell, d))
     if isinstance(d, list): return list(map(nb2dict,d))
     if not isinstance(d, dict): return d
-    return dict(**{k:nb2dict(v,k) for k,v in d.items() if k[-1] != '_'})
+    return {k:nb2dict(v,k) if k=='cells' else obj2dict(v) for k,v in d.items() if not k.endswith('_')}
 
 # %% #21ffe533
 def nb2str(nb):

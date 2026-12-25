@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.38
+
+### Bug Fixes
+
+- Fix notebook insertion and preserve cells when a move fails ([#1029](https://github.com/AnswerDotAI/fastcore/pull/1029)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.37
 
 ### New Features

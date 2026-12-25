@@ -49,20 +49,6 @@ def has_deco(node:Union[ast.FunctionDef,ast.AsyncFunctionDef], name:str)->bool:
     "Check if a function node `node` has a decorator named `name`"
     return any(decor_id(d)==name for d in getattr(node, 'decorator_list', []))
 
-# %% #8fd0818d
-def _get_proc(node):
-    if isinstance(node, ast.ClassDef): return _proc_class
-    if not isinstance(node, functypes): return None
-    if not has_deco(node, 'delegates'): return _proc_body
-    if patch_targets(node): return _proc_patched
-    return _proc_func
-
-# %% #cc1a0b3f
-def _proc_tree(tree, mod):
-    for node in tree.body:
-        proc = _get_proc(node)
-        if proc: proc(node, mod)
-
 # %% #8721e51d-858e-4f4c-9de7-db7ce8c48ff9
 def _clean_patched_node(node):
     "Clean the patched node in-place."
@@ -89,38 +75,6 @@ def _add_patched_node_to_parent(node, parent):
     # if we've made it this far the patched node must be new, so we append it to the parent's list of children
     if _is_empty_class(parent): parent.body = [node]
     else: parent.body.append(node)
-
-# %% #689de555-af4a-4abd-ac6c-2296c2ca3a24
-def _proc_patches(tree, mod):
-    "Move all patched methods to their parents."
-    class_nodes = {}  # {class_name: position in node tree}
-    i = 0
-    while i < len(tree.body):
-        node = tree.body[i]
-        if isinstance(node, ast.ClassDef):
-            # patched nodes can access their parent using different scopes:
-            #  - local scope (e.g. self: A)
-            #  - modular scope (e.g. self: example.A) [used by @delegates]
-            class_nodes.update({node.name: i, f"{mod.__name__}.{node.name}": i})
-        elif isinstance(node, functypes) and has_deco(node, "patch"):
-            parents = patch_targets(node)
-            parents_in_mod = [parent for parent in parents if parent in class_nodes]
-            # we can move the patched node if at least one parent lives in the current module
-            if parents_in_mod:
-                _clean_patched_node(node)
-                for parent in parents_in_mod:
-                    parent_node = tree.body[class_nodes[parent]]
-                    _add_patched_node_to_parent(node, parent_node)
-                tree.body.pop(i)
-                i -= 1  # as we've removed the patched node from the tree we need to decrement the loop counter
-        i += 1
-
-# %% #01816c3e
-def _proc_mod(mod):
-    tree = _get_tree(mod)
-    _proc_tree(tree, mod)
-    _proc_patches(tree, mod)
-    return tree
 
 # %% #936f551a
 def sig2str(sig):
@@ -154,24 +108,33 @@ def _update_func(node, sym):
     _body_ellip(node)
     node.decorator_list = [d for d in node.decorator_list if decor_id(d) != 'delegates']
 
-# %% #77c148b5
-def _proc_body(node, mod): _body_ellip(node)
+# %% #689de555-af4a-4abd-ac6c-2296c2ca3a24
+def _proc_tree(tree, mod):
+    "Expand delegated signatures and move module-level patches to their local classes in source order."
+    classes, body = {}, []
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            _proc_tree(node, getattr(mod, node.name))
+            if isinstance(tree, ast.Module): classes[node.name] = classes[f'{mod.__name__}.{node.name}'] = node
+        elif isinstance(node, functypes):
+            targets = patch_targets(node)
+            if has_deco(node, 'delegates'):
+                owner = getattr(mod, targets[0]) if targets else mod
+                _update_func(node, getattr(owner, node.name))
+            else: _body_ellip(node)
+            parents = [classes[t] for t in targets if t in classes]
+            if parents and has_deco(node, 'patch'):
+                _clean_patched_node(node)
+                for parent in parents: _add_patched_node_to_parent(node, parent)
+                continue
+        body.append(node)
+    tree.body = body
 
-# %% #20a4bd05
-def _proc_func(node, mod):
-    sym = getattr(mod, node.name)
-    _update_func(node, sym)
-
-# %% #c0743766
-def _proc_patched(node, mod):
-    cls = getattr(mod, patch_targets(node)[0])
-    sym = getattr(cls, node.name)
-    _update_func(node, sym)
-
-# %% #07ba304d
-def _proc_class(node, mod):
-    cls = getattr(mod, node.name)
-    _proc_tree(node, cls)
+# %% #01816c3e
+def _proc_mod(mod):
+    tree = _get_tree(mod)
+    _proc_tree(tree, mod)
+    return tree
 
 # %% #d149d1a9
 def create_pyi(fn, package=None):

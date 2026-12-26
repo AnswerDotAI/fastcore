@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.42
+
+### New Features
+
+- Expose complete docstring boundaries for Python source editing ([#1033](https://github.com/AnswerDotAI/fastcore/pull/1033)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.41
 
 ### Breaking Changes

@@ -66,6 +66,8 @@ class PyDef:
     @property
     def end_lineno(self): return getattr(self.node, 'end_lineno', None)
     @property
+    def doc_end_lineno(self): return self.node.body[0].end_lineno if self.doc_node else 0
+    @property
     def is_public(self): return bool(self.name) and not self.name.startswith('_')
     @property
     def all_defs(self): return L(o for d in self.defs for o in (d, *d.all_defs))

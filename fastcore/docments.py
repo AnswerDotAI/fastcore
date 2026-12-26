@@ -279,10 +279,10 @@ def _list2row(l:list): return '| '+' | '.join(_escape_markdown(_maybe_nm(o)) for
 class _DocmentBase:
     def __init__(self, obj):
         self.obj,self.dm = obj, docments(obj, full=True, display=True)
-        if 'self' in self.dm: del self.dm['self']
+        self.dm.pop('self', None)
     
     @property
-    def has_docment(self): return any(v.get('docment') for v in self.dm.values())
+    def has_docment(self): return any(v.docment for v in self.dm.values())
 
 # %% #f7c36bf3
 class DocmentTbl(_DocmentBase):
@@ -293,7 +293,7 @@ class DocmentTbl(_DocmentBase):
         super().__init__(obj)
         self.verbose,self.returns = verbose,False if isdataclass(obj) else returns
         self.params = L(k for k in self.dm if k!='return')
-        for d in self.dm.values(): d['docment'] = ifnone(d['docment'], inspect._empty)
+        for d in self.dm.values(): d.docment = ifnone(d.docment, empty)
 
     @property
     def _columns(self):
@@ -302,7 +302,7 @@ class DocmentTbl(_DocmentBase):
         return {k:v for k,v in candidates.items() if any(d[k] != empty for d in self.dm.values())}
 
     @property
-    def has_docment(self): return 'docment' in self._columns and bool(self.params)
+    def has_docment(self): return bool(self.params) and 'docment' in self._columns
 
     @property
     def has_return(self): return self.returns and any(v != empty for v in self.dm.get('return', {}).values())
@@ -487,13 +487,14 @@ class ShowDocRenderer:
         self.nm = name or nm
         self.fn = nm if module in (None, '__main__', 'builtins') else f'{module}.{nm}'
         self.isfunc = inspect.isfunction(sym)
-        self.sig = display_signature(sym)
         try: self.dm = DocmentText(sym, maxline=maxline, docstring=False)
         except Exception as e:
             warnings.warn(f'docments unavailable for {self.nm}: {type(e).__name__}: {e}')
             self.dm = f'{self.nm}{self.sig or "(...)"}'
         self.docs = _docstring(sym, self.dm.dm if isinstance(self.dm, DocmentText) else {})
 
+    @functools.cached_property
+    def sig(self): return display_signature(self.sym)
     __repr__ = basic_repr()
 
 # %% #59797eb7

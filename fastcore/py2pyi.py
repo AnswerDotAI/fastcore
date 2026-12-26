@@ -56,25 +56,13 @@ def _clean_patched_node(node):
     node.decorator_list = [deco for deco in node.decorator_list if decor_id(deco) != "patch"]
     node.args.args[0].annotation = None
 
-# %% #71c676fb-dea7-466b-965c-36ded7fabf87
-def _is_empty_class(node):
-    if not isinstance(node, ast.ClassDef): return False
-    if len(node.body) != 1: return False
-    child = node.body[0]
-    if isinstance(child, ast.Pass) or str_expr(child) is not None: return True
-    return isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant) and child.value.value is ...
-
 # %% #7f34cb57-c780-44a3-b7e8-99d763e51211
 def _add_patched_node_to_parent(node, parent):
-    "Add a patched node to its parent."
-    # if the patch node updates an existing class method, let's replace it.
-    for i, child in enumerate(parent.body):
-        if hasattr(child, "name") and child.name == node.name:
+    for i,child in enumerate(parent.body):
+        if getattr(child, 'name', None) == node.name:
             parent.body[i] = node
             return
-    # if we've made it this far the patched node must be new, so we append it to the parent's list of children
-    if _is_empty_class(parent): parent.body = [node]
-    else: parent.body.append(node)
+    parent.body.append(node)
 
 # %% #936f551a
 def sig2str(sig):

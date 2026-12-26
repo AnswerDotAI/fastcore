@@ -328,9 +328,8 @@ def _split_cell(c):
     return c
 
 def nb2dict(d, k=None):
-    "Convert parsed notebook to `dict`"
-    if k=='cells' and isinstance(d, list): d = list(map(_split_cell, d))
-    if isinstance(d, list): return list(map(nb2dict,d))
+    "Convert a notebook or cell to a plain dict. Pass `k='cells'` for a list of cells with multiline text split into lines."
+    if isinstance(d, list): return [nb2dict(_split_cell(c) if k=='cells' else c) for c in d]
     if not isinstance(d, dict): return d
     return {k:nb2dict(v,k) if k=='cells' else obj2dict(v) for k,v in d.items() if not k.endswith('_')}
 
@@ -728,9 +727,6 @@ class Notebook:
         path = path or Path("unnamed.ipynb")
         store_attr()
 
-    @property
-    def _id2cell(self): return {c.id: c for c in self.nb.cells}
-
     @classmethod
     def open(cls, path): return cls(read_nb(p := Path(path).expanduser().resolve()), p)
 
@@ -745,7 +741,7 @@ class Notebook:
     def __setitem__(self, k, source): self[k].set_source(source)
     def __len__(self): return len(self.cells)
     def __iter__(self): return iter(self.cells)
-    def __contains__(self, k): return k in self._id2cell
+    def __contains__(self, k): return any(c.id==k for c in self)
     def __delitem__(self, k): self.cells.remove(self[k])
     def __repr__(self): return cells2xml(self.cells, path=self.path)
     @property
@@ -842,7 +838,7 @@ class CellRows(list):
 @patch
 def summary(self:Notebook, maxlen=MAXLEN):
     "One `CellRow` line per cell"
-    return CellRows(CellRow(c, maxlen) for c in self.cells)
+    return CellRows(CellRow(c, maxlen) for c in self)
 
 def summary_nb(
     path, # Notebook file to read
@@ -894,10 +890,9 @@ def find_cells(self:Notebook,
     maxlen:int=MAXLEN, # Maximum source characters per displayed cell
 ):
     "Find live cells matching all the given criteria, plus `before`/`after`/`context` neighbouring cells"
-    if ids: ids = {_nb_cell(self.nb, i.strip() if isinstance(i,str) else i.id).id for i in (ids.split(',') if isinstance(ids,str) else ids)}
-    cs = self.cells
-    idxs = [i for i,c in enumerate(cs) if (not pat or re.search(pat, c.source)) and (not cell_type or c.cell_type==cell_type) and (not ids or c.id in ids)]
-    return FoundCells.from_hits(cs, idxs, before, after, context, maxlen)
+    if ids: ids = {self[i.strip() if isinstance(i,str) else i.id].id for i in (ids.split(',') if isinstance(ids,str) else ids)}
+    idxs = [i for i,c in enumerate(self) if (not pat or re.search(pat, c.source)) and (not cell_type or c.cell_type==cell_type) and (not ids or c.id in ids)]
+    return FoundCells.from_hits(self, idxs, before, after, context, maxlen)
 
 # %% #cb639e77
 @delegates(Notebook.find_cells)

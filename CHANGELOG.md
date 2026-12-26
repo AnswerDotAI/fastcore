@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.43
+
+### New Features
+
+- Share archive, project discovery and database helpers across libraries ([#1034](https://github.com/AnswerDotAI/fastcore/pull/1034)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.42
 
 ### New Features

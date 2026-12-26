@@ -45,20 +45,21 @@ Docs: https://fastcore.fast.ai/xtras.md"""
 
 # %% auto #0
 __all__ = ['UNSET', 'spark_chars', 'walk_join', 'walk', 'exttypes', 'globtastic', 'pglob', 'maybe_open', 'mkdir', 'jpg_size',
-           'gif_size', 'png_size', 'image_size', 'img_bytes', 'detect_mime', 'to_data_url', 'from_data_url', 'bunzip',
-           'loads', 'dumps', 'loads_multi', 'untar_dir', 'repo_details', 'shell', 'run', 'ssh', 'rsync_multi',
-           'open_file', 'save_pickle', 'load_pickle', 'parse_env', 'expand_wildcards', 'private_mode', 'mkdir_private',
-           'atomic_save', 'load_mod', 'import_no_init', 'save_config_file', 'read_config_file', 'find_file_parents',
-           'Config', 'Unset', 'dict2obj', 'obj2dict', 'repr_dict', 'is_listy', 'mapped', 'take_lines', 'loads_jsonl',
-           'toml_val', 'dumps_toml', 'write_if_changed', 'IterLen', 'ReindexCollection', 'SaveReturn', 'save_iter',
-           'strloader', 'frontmatter_lines', 'frontmatter', 'clean_cli_output', 'unqid', 'rtoken_hex', 'friendly_name',
-           'n_friendly_names', 'exec_eval', 'get_source_link', 'sparkline', 'modify_exception', 'round_multiple',
-           'set_num_threads', 'join_path_file', 'autostart', 'EventTimer', 'stringfmt_names', 'PartialFormatter',
-           'partial_format', 'truncstr', 'trunc_ctr', 'TruncatedString', 'fenced', 'fenced_blocks', 'md_sub', 'MdBlock',
-           'md_blocks', 'md_unwrap', 'str_diff', 'utc2local', 'local2utc', 'trace', 'modified_env', 'ContextManagers',
-           'shufflish', 'console_help', 'hl_md', 'type2str', 'dataclass_src', 'nullable_dc', 'make_nullable',
-           'flexiclass', 'asdict', 'vars_pub', 'is_typeddict', 'is_namedtuple', 'wrap_sync_async', 'LRUCache',
-           'flexicache', 'time_policy', 'mtime_policy', 'timed_cache']
+           'gif_size', 'png_size', 'image_size', 'img_bytes', 'detect_mime', 'to_data_url', 'from_data_url',
+           'b64url_decode', 'bunzip', 'loads', 'dumps', 'loads_multi', 'archive_stem', 'untar_dir', 'repo_details',
+           'shell', 'run', 'ssh', 'rsync_multi', 'open_file', 'save_pickle', 'load_pickle', 'parse_env',
+           'expand_wildcards', 'private_mode', 'mkdir_private', 'atomic_save', 'load_mod', 'import_no_init',
+           'save_config_file', 'read_config_file', 'find_file_parents', 'Config', 'Unset', 'dict2obj', 'obj2dict',
+           'repr_dict', 'is_listy', 'mapped', 'take_lines', 'loads_jsonl', 'toml_val', 'dumps_toml', 'write_if_changed',
+           'IterLen', 'ReindexCollection', 'SaveReturn', 'save_iter', 'strloader', 'frontmatter_lines', 'frontmatter',
+           'clean_cli_output', 'unqid', 'rtoken_hex', 'friendly_name', 'n_friendly_names', 'exec_eval',
+           'get_source_link', 'sparkline', 'modify_exception', 'round_multiple', 'set_num_threads', 'join_path_file',
+           'autostart', 'EventTimer', 'stringfmt_names', 'PartialFormatter', 'partial_format', 'truncstr', 'trunc_ctr',
+           'TruncatedString', 'fenced', 'fenced_blocks', 'md_sub', 'MdBlock', 'md_blocks', 'md_unwrap', 'str_diff',
+           'utc2local', 'local2utc', 'trace', 'modified_env', 'ContextManagers', 'shufflish', 'console_help', 'hl_md',
+           'type2str', 'dataclass_src', 'nullable_dc', 'make_nullable', 'flexiclass', 'asdict', 'vars_pub',
+           'is_typeddict', 'is_namedtuple', 'wrap_sync_async', 'LRUCache', 'flexicache', 'time_policy', 'mtime_policy',
+           'timed_cache']
 
 # %% #3401d507
 from .imports import *
@@ -295,6 +296,12 @@ def from_data_url(
     mime = header[5:].split(';', 1)[0].strip() or 'application/octet-stream'
     return b64decode(body) if decode else body, mime
 
+def b64url_decode(s:str|bytes) -> bytes:
+    "Decode base64url text with or without trailing `=` padding."
+    from base64 import urlsafe_b64decode
+    if isinstance(s, str): s = s.encode()
+    return urlsafe_b64decode(s + b'=' * (-len(s)%4))
+
 # %% #f856746a
 def bunzip(fn):
     "bunzip `fn`, raising exception if output already exists"
@@ -329,11 +336,17 @@ def loads_multi(s:str):
         s = s[pos:]
 
 # %% #6f1e90e9
+def archive_stem(fname):
+    "Archive name without its extension, e.g. `data.tar.gz` becomes `data`."
+    stem = Path(fname).stem.removesuffix('.tar')
+    if stem in ('', '.', '..'): raise ValueError(f'Invalid archive name: {fname}')
+    return stem
+
 def untar_dir(fname, dest, rename=False, overwrite=False, uid=-1, gid=-1):
     "untar `file` into `dest`, creating a directory if the root contains more than one item; recursively chown if `uid`/`gid` set"
     import tempfile,shutil
     dest = Path(dest)
-    name = Path(fname).stem.removesuffix('.tar')
+    name = archive_stem(fname)
     target = dest/name
     if rename and not overwrite and target.exists(): return target
     with tempfile.TemporaryDirectory() as d:
@@ -470,12 +483,12 @@ def mkdir_perms(
     gid:int=-1,         # Optional group GID for `os.chown`
 ):
     "Create directory like Path.mkdir, optionally setting uid/gid or per-dir mode on newly created dirs"
-    if self.exists() and (not exist_ok or not self.is_dir()): raise FileExistsError(self)
     todo,p = [],self
     while not p.exists():
         todo.append(p)
         if not parents or p.parent==p: break
         p = p.parent
+    if not todo and (not exist_ok or not self.is_dir()): raise FileExistsError(self)
     for d in reversed(todo):
         m = mode(d.parent) if callable(mode) else mode
         try: d.mkdir(mode=m)
@@ -580,14 +593,18 @@ def read_config_file(file, *, sectionless=False, **kwargs):
 
 # %% #3ab1e73c
 def find_file_parents(
-    fname, # Filename to search for in `frompath` and its parents
+    fname, # Filename or ordered list of filenames to search for in `frompath` and its parents
     frompath=None, # Starting directory or file (defaults to current working directory)
     pred:callable=None, # Optional predicate `(Path) -> bool` on each candidate file
+    *, as_file:bool=False, # Return the matched path instead of the directory containing it?
 ):
-    "Find nearest parent directory containing `fname` (matching `pred` if given), else `None`"
+    "Find the nearest directory containing a matching file or return `None` if no file satisfies `pred`."
     p = Path(frompath or Path.cwd()).expanduser().absolute()
     if p.is_file(): p = p.parent
-    return first(o for o in [p, *p.parents] if (f := o/fname).exists() and (not pred or pred(f)))
+    names = listify(fname)
+    for d in (p, *p.parents):
+        for name in names:
+            if (f := d/name).exists() and (not pred or pred(f)): return f if as_file else d
 
 # %% #11212a22
 class Config:
@@ -658,9 +675,9 @@ def dict2obj(d=UNSET, list_func=L, dict_func=AttrDict, **kwargs):
 # %% #055a1e07
 def obj2dict(d):
     "Convert (possibly nested) AttrDicts (or lists of AttrDicts) to `dict`"
-    if isinstance(d, (L,list)): return list(L(d).map(obj2dict))
-    if not isinstance(d, dict): return d
-    return dict(**{k:obj2dict(v) for k,v in d.items()})
+    if isinstance(d, (L,list)): return [obj2dict(v) for v in d]
+    if isinstance(d, dict): return {k:obj2dict(v) for k,v in d.items()}
+    return d
 
 # %% #36b00c72
 def _repr_dict(d, lvl):
@@ -1377,7 +1394,12 @@ def modified_env(*delete, **replace):
 class ContextManagers(GetAttr):
     "Wrapper for `contextlib.ExitStack` which enters a collection of context managers"
     def __init__(self, mgrs): self.default,self.stack = L(mgrs),ExitStack()
-    def __enter__(self): self.default.map(self.stack.enter_context)
+    def __enter__(self):
+        try:
+            for mgr in self.default: self.stack.enter_context(mgr)
+        except BaseException:
+            self.stack.__exit__(*sys.exc_info())
+            raise
     def __exit__(self, *args, **kwargs): self.stack.__exit__(*args, **kwargs)
 
 # %% #f58a49b6

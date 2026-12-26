@@ -126,18 +126,16 @@ def shutdown(self:WarmWorker):
     if t: t.join()
 
 # %% #44d4651b
-def _call(lock, pause, n, g, item, return_exceptions=False):
-    l = False
-    if pause:
-        try:
-            l = lock.acquire(timeout=pause*(n+2))
-            time.sleep(pause)
-        finally:
-            if l: lock.release()
+def _paused(lock, pause, n, g, item):
+    held = lock.acquire(timeout=pause*(n+2))
+    try: time.sleep(pause)
+    finally:
+        if held: lock.release()
+    return g(item)
+
+def _catch(g, item):
     try: return g(item)
-    except Exception as e:
-        if return_exceptions: return e
-        raise
+    except Exception as e: return e
 
 # %% #63a3920f
 def parallelable(param_name, num_workers, f=None):
@@ -160,6 +158,7 @@ def parallel(f, items, *args, n_workers=defaults.cpus, total=None, progress=None
 
     n_workers = ifnone(n_workers, defaults.cpus)
     g = partial(f, *args, **kwargs)
+    if return_exceptions: g = partial(_catch, g)
     if n_workers==0 or (not threadpool and not parallelable('n_workers', n_workers, f)): return collect(map(g, items))
     pool = concurrent.futures.ThreadPoolExecutor if threadpool else concurrent.futures.ProcessPoolExecutor
     kwpool = {}
@@ -170,13 +169,8 @@ def parallel(f, items, *args, n_workers=defaults.cpus, total=None, progress=None
         elif not method and sys.platform != 'win32': method = 'fork'
         if method: kwpool['mp_context'] = get_context(method)
     with pool(n_workers, **kwpool) as ex:
-        lock = (Lock() if threadpool else Manager().Lock()) if pause else None
-        worker = partial(_call, lock, pause, n_workers, g, return_exceptions=return_exceptions)
-        try: results = ex.map(worker, items, timeout=timeout, chunksize=chunksize)
-        except Exception as e:
-            print(e)
-            return L()
-        return collect(results)
+        if pause: g = partial(_paused, Lock() if threadpool else Manager().Lock(), pause, n_workers, g)
+        return collect(ex.map(g, items, timeout=timeout, chunksize=chunksize))
 
 # %% #343d0191
 def _add_one(x, a=1):

@@ -105,17 +105,19 @@ class PyMod(PyDef):
     def __init__(self, node, src=None):
         super().__init__(node, src=src)
         self.assigns,self.literals = {},{}
-        for n in node.body:
-            if isinstance(n, ast.Assign): targets,val = n.targets,n.value
-            elif isinstance(n, ast.AnnAssign) and n.value is not None: targets,val = [n.target],n.value
-            elif isinstance(n, ast.AugAssign): targets,val = [n.target],None
-            else: continue
-            ok,lit = _lit(val) if val is not None else (False, None)
+        for n,targets in self.assignments():
+            ok,lit = (False,None) if isinstance(n, ast.AugAssign) else _lit(n.value)
             for t in targets:
                 for nm in assign_names(t):
                     self.assigns[nm] = n
                     if ok and isinstance(t, ast.Name): self.literals[nm] = lit
                     else: self.literals.pop(nm, None)
+
+    def assignments(self):
+        "Yield each top-level assignment and its targets in source order, including repeated assignments."
+        for n in self.node.body:
+            if isinstance(n, ast.Assign): yield n,n.targets
+            elif isinstance(n, (ast.AnnAssign, ast.AugAssign)) and n.value is not None: yield n,[n.target]
 
 # %% #54d456ee
 def parse_py(

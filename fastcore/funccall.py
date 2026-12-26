@@ -260,7 +260,7 @@ def mk_param(orig, props, req, pynm=None):
 # %% #a8befff6
 def _tool_sig(tool):
     schema = tool.inputSchema
-    props,req = schema['properties'],set(schema.get('required', ()))
+    props,req = schema.get('properties') or {},set(schema.get('required') or ())
     py2orig = _nm_map(props)
     params = [mk_param(orig, props[orig], req, pynm) for pynm,orig in py2orig.items()]
     return Signature(sorted(params, key=lambda p: p.kind)),py2orig
@@ -277,7 +277,7 @@ def mk_tool(dispfn, tool):
         bound = sig.bind(*args, **kwargs)
         kwargs = {py2orig[k]:v for k,v in bound.arguments.items()}
         return dispfn(tool.name, **kwargs)
-    fn.__doc__ = tool.description
+    fn.__doc__ = getattr(tool, 'description', None)
     fn.__signature__ = sig
     fn.__name__ = fn.__qualname__ = tool.name
     fn.__annotations__ = {k: p.annotation for k, p in sig.parameters.items()}

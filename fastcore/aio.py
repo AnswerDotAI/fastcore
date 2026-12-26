@@ -77,7 +77,7 @@ def run_sync(coro):
 def iter_sync(agen):
     "Iterate async generator `agen` from sync code"
     try:
-        while True: yield run_sync(agen.__anext__())
+        while True: yield run_sync(anext(agen))
     except StopAsyncIteration: pass
     finally: run_sync(agen.aclose())
 

@@ -145,9 +145,8 @@ def true(x):
 # %% #1e723e8a
 class NullType:
     "An object that is `False` and can be called, chained, and indexed"
-    def __getattr__(self,*args):return null
-    def __call__(self,*args, **kwargs):return null
-    def __getitem__(self, *args):return null
+    def __call__(self, *args, **kwargs): return null
+    __getattr__ = __getitem__ = __call__
     def __bool__(self): return False
 
 null = NullType()

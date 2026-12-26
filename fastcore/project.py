@@ -19,7 +19,7 @@ def find_pyproject(
     start:str|Path|None=None, # Starting directory or file (defaults to current working directory)
 )->Path:
     "Find the nearest `pyproject.toml` in `start` or its parent directories"
-    if d := find_file_parents('pyproject.toml', start): return (d/'pyproject.toml').resolve()
+    if path := find_file_parents('pyproject.toml', start, as_file=True): return path.resolve()
     raise FileNotFoundError(f"Could not find pyproject.toml (searched parents from {Path(start or '.').expanduser().resolve()})")
 
 def is_uv_workspace(data:dict)->bool:
@@ -33,7 +33,7 @@ def project_root(
     "Nearest non-workspace project `(root, data, pyproject_path)`, falling back to `(resolved_path, {}, None)`"
     try:
         pyproj = find_pyproject(path)
-        if not is_uv_workspace(data := pyproj.read_toml()): return pyproj.parent.resolve(), data, pyproj
+        if not is_uv_workspace(data := pyproj.read_toml()): return pyproj.parent, data, pyproj
     except FileNotFoundError: pass
     return Path(path or '.').expanduser().resolve(), {}, None
 

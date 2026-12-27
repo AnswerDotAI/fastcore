@@ -15,11 +15,11 @@ __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace',
            'cell_ast_replace', 'CellEdit', 'IMG_MIMES', 'MAXLEN', 'jupyter_json_default', 'nb_lang', 'NbCell',
            'dict2nb', 'read_nb', 'mk_cell', 'new_nb', 'cell_frontmatter', 'md_frontmatter', 'nb_frontmatter',
            'frontmatter_cells', 'first_code_ln', 'dir_tag', 'nb2dict', 'nb2str', 'record_nb_edit', 'write_nb',
-           'find_id', 'view_cell', 'cell_edit', 'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell',
+           'find_id', 'Notebook', 'view_cell', 'cell_edit', 'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell',
            'repair_nb', 'repair_cell_ids', 'preferred_out', 'join_out', 'mk_stream', 'mk_error', 'mk_result',
            'mk_display', 'concat_streams', 'preferred_msg_out', 'render_output', 'render_outputs', 'render_text',
-           'item2xml', 'cell2xml', 'cells2xml', 'Notebook', 'insert_idx', 'move_items', 'prev_line', 'CellRow',
-           'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge', 'update_cell', 'is_export_call',
+           'item2xml', 'cell2xml', 'cells2xml', 'insert_idx', 'move_items', 'prev_line', 'CellRow', 'CellRows',
+           'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge', 'update_cell', 'is_export_call',
            'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out', 'apply_out_msg', 'msgs2outs']
 
 # %% #954ca1aa
@@ -55,11 +55,12 @@ def jupyter_json_default(obj):
 _non_text_split_mimes = {'application/javascript', 'image/svg+xml'}
 
 def _is_json_mime(mime): return mime=='application/json' or (mime.startswith('application/') and mime.endswith('+json'))
+def _is_lines(x): return isinstance(x,list) and all(isinstance(o,str) for o in x)
 
 def _rejoin_mime(data):
     "Join list-of-lines values in mimebundle `data` in place, like nbformat's `rejoin_lines`"
     for k,v in data.items():
-        if not _is_json_mime(k) and isinstance(v,list) and all(isinstance(o,str) for o in v): data[k] = ''.join(v)
+        if not _is_json_mime(k) and _is_lines(v): data[k] = ''.join(v)
 
 def _rejoin_cell(c):
     "Join list-of-lines text in `c`'s attachments and outputs in place (`source` is handled by `set_source`)"
@@ -384,6 +385,45 @@ def find_id(
 
 def _nb_cell(nb, cell_id): return find_id(nb.cells, cell_id, 'cell')
 
+# %% #f9eda9e3
+class Notebook:
+    "Read, query, and edit Jupyter notebooks"
+    def __init__(self, nb, path=None):
+        path = path or Path("unnamed.ipynb")
+        store_attr()
+
+    @classmethod
+    def open(cls, path): return cls(read_nb(p := Path(path).expanduser().resolve()), p)
+
+    def save(self, path=None): write_nb(self.nb, path or self.path)
+
+    @property
+    def cells(self): return self.nb.cells
+    @property
+    def meta(self): return self.nb.metadata
+
+    def __getitem__(self, k): return self.cells[k] if isinstance(k, (int, slice)) else _nb_cell(self.nb, k)
+    def __setitem__(self, k, source): self[k].set_source(source)
+    def __len__(self): return len(self.cells)
+    def __iter__(self): return iter(self.cells)
+    def __contains__(self, k): return any(c.id==k for c in self)
+    def __delitem__(self, k): self.cells.remove(self[k])
+    def __repr__(self): return cells2xml(self.cells, path=self.path)
+    @property
+    def concise (self): return cells2xml(self.cells, path=self.path.name, incl_out=False)
+
+# %% #e064c39e
+@patch
+@delegates(view_lines)
+def view_cell(self:Notebook, id, nums=True, incl_out=False, trunc_out=True, **kwargs):
+    "View cell source by id or index, optionally including outputs"
+    cell = self[id]
+    res = view_lines(cell.source, nums=nums, **kwargs)
+    if not isinstance(res, PrettyString): return res
+    if incl_out and (o := render_text(cell.get('outputs') or [])):
+        return PrettyString(f"{res}\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>")
+    return res
+
 # %% #421b2b9c
 def view_cell(
     path:str, # Notebook file to read (expands `~`)
@@ -396,12 +436,7 @@ def view_cell(
     trunc_out:bool=True # Truncate included outputs to ~512 chars?
 ):
     "View a cell's source, optionally limited to 1-based line range"
-    cell = _nb_cell(read_nb(path), cell_id)
-    res = view_lines(cell.source, start_line, end_line, nums, lnhashs)
-    if not res or res.startswith('error:'): return res
-    if incl_out and (o := render_text(cell.get('outputs') or [])):
-        res = PrettyString(f"{res}\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>")
-    return res
+    return Notebook.open(path).view_cell(cell_id, nums, incl_out, trunc_out, start_line=start_line, end_line=end_line, lnhashs=lnhashs)
 
 # %% #3453e541
 _cell_edit_doc = """
@@ -460,7 +495,7 @@ def diff_cells(
             if xb: yield CellEdit('insert', new=xb, idx=i1)
 
 # %% #86453c0f
-def _is_text(x): return isinstance(x,str) or (isinstance(x,list) and all(isinstance(o,str) for o in x))
+def _is_text(x): return isinstance(x,str) or _is_lines(x)
 def _valid_count(o):
     n = o.get('execution_count', -1)
     return n is None or type(n) is int and n>=0
@@ -479,7 +514,7 @@ def _output_err(o):
             return "execute_result requires a nonnegative integer or None execution_count"
     elif ot=='error':
         if not (isinstance(o.get('ename'), str) and isinstance(o.get('evalue'), str)): return "error requires str ename and evalue"
-        if not (isinstance(o.get('traceback'), list) and _is_text(o.get('traceback'))): return "error requires a traceback list of str"
+        if not _is_lines(o.get('traceback')): return "error requires a traceback list of str"
     else: return f"unknown output_type {ot!r}"
 
 # %% #13270537
@@ -612,9 +647,9 @@ def mk_error(traceback, ename='', evalue=''):
 # %% #261e7a62
 def _mkout(typ, metadata, **data): return dict(output_type=typ, data={k.replace('_','/'):v for k,v in data.items()}, metadata=metadata or {})
 
-def mk_result(metadata=None, **data):
-    "Helper to create an execute_result output dict"
-    return _mkout('execute_result', metadata, **data)
+def mk_result(metadata=None, *, execution_count=None, **data):
+    "Create an execute_result output with an optional execution count."
+    return _mkout('execute_result', metadata, **data) | dict(execution_count=execution_count)
 
 def mk_display(metadata=None, **data):
     "Helper to create a display_data output dict"
@@ -720,33 +755,6 @@ def cells2xml(cells, wrap=NB, ids=True, incl_out=True, **kw):
     return to_xml(wrap(*[cell2xml(c, ids=ids, incl_out=incl_out) for c in cells], **kw), do_escape=False)
 
 
-# %% #f9eda9e3
-class Notebook:
-    "Read, query, and edit Jupyter notebooks"
-    def __init__(self, nb, path=None):
-        path = path or Path("unnamed.ipynb")
-        store_attr()
-
-    @classmethod
-    def open(cls, path): return cls(read_nb(p := Path(path).expanduser().resolve()), p)
-
-    def save(self, path=None): write_nb(self.nb, path or self.path)
-
-    @property
-    def cells(self): return self.nb.cells
-    @property
-    def meta(self): return self.nb.metadata
-
-    def __getitem__(self, k): return self.cells[k] if isinstance(k, (int, slice)) else _nb_cell(self.nb, k)
-    def __setitem__(self, k, source): self[k].set_source(source)
-    def __len__(self): return len(self.cells)
-    def __iter__(self): return iter(self.cells)
-    def __contains__(self, k): return any(c.id==k for c in self)
-    def __delitem__(self, k): self.cells.remove(self[k])
-    def __repr__(self): return cells2xml(self.cells, path=self.path)
-    @property
-    def concise (self): return cells2xml(self.cells, path=self.path.name, incl_out=False)
-
 # %% #af50ea0b
 def _cell_method(f):
     def method(self, *args, **kw):
@@ -800,17 +808,6 @@ def move(self:Notebook, src_ids, after=None, before=None):
     "Move cells with `src_ids` after/before a cell id, or to end"
     cells = [self[k] for k in listify(src_ids)]
     move_items(self.cells, cells, after, before, 'cell')
-
-# %% #e064c39e
-@patch
-def view_cell(self:Notebook, id, nums=True, incl_out=False, trunc_out=True):
-    "Show cell source with optional line numbers"
-    c = self[id]
-    lines = c.source.splitlines()
-    if nums: lines = [f'{i+1:6d} │ {l}' for i,l in enumerate(lines)]
-    res = '\n'.join(lines)
-    if incl_out and (o := render_text(c.get('outputs') or [])): res += f"\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>"
-    return res
 
 # %% #4bf3dc2e
 MAXLEN = 180 # Most characters shown per displayed line

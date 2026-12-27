@@ -18,9 +18,10 @@ from .basics import *
 from .foundation import *
 from .meta import *
 from .xtras import *
+from .aio import is_async_callable
 from functools import wraps
 
-import concurrent.futures,inspect,time
+import concurrent.futures,time
 from multiprocessing import Manager,get_context
 from threading import Thread,Lock
 from queue import SimpleQueue,Empty
@@ -187,10 +188,6 @@ def _report_exc(t, on_err=None, skip=None):
     if on_err: on_err(exc)
     else: traceback.print_exception(exc)
 
-def _is_async_fn(f):
-    while isinstance(f, partial): f = f.func
-    return inspect.iscoroutinefunction(f) or (not isinstance(f, type) and inspect.iscoroutinefunction(getattr(f, '__call__', None)))
-
 # %% #812ee819
 # chkstyle: ignore
 async def parallel_async_gen(f, items, *args, n_workers=16, pause=0,
@@ -198,7 +195,7 @@ async def parallel_async_gen(f, items, *args, n_workers=16, pause=0,
     "Yield `(index,result)` pairs as `f` applied to each of `items` completes, in completion order"
     import asyncio
     if n_workers < 1: raise ValueError(f'`n_workers` must be >= 1, got {n_workers}')
-    semaphore,is_async,stopped = asyncio.Semaphore(n_workers),_is_async_fn(f),False
+    semaphore,is_async,stopped = asyncio.Semaphore(n_workers),is_async_callable(f),False
     async def limited_task(i, item):
         nonlocal stopped
         if pause: await asyncio.sleep(i * pause)

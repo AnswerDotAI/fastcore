@@ -37,7 +37,6 @@ from collections import deque
 from contextlib import contextmanager,asynccontextmanager,suppress
 from functools import wraps
 from .imports import *
-from .xtras import UNSET
 from .basics import *
 from .meta import metadec
 
@@ -137,9 +136,9 @@ def acache(f):
 # %% #19cb9a0d
 class CachedAwaitable:
     "Cache the result from an awaitable"
-    def __init__(self, o): self.o,self.value = o,UNSET
+    def __init__(self, o): self.o = o
     def __await__(self):
-        if self.value is UNSET: self.value = yield from self.o.__await__()
+        if self.o is not None: self.value,self.o = (yield from self.o.__await__()),None
         return self.value
 
 # %% #f91e2e87
@@ -154,7 +153,7 @@ def is_async_callable(obj):
     "Check if `obj` is an async callable, handling `partial` wrappers and callable instances"
     # Implementation from Starlette; Copyright © 2018, Encode OSS Ltd.
     while isinstance(obj, partial): obj = obj.func
-    return inspect.iscoroutinefunction(obj) or (callable(obj) and inspect.iscoroutinefunction(obj.__call__))
+    return inspect.iscoroutinefunction(obj) or (not isinstance(obj, type) and callable(obj) and inspect.iscoroutinefunction(obj.__call__))
 
 # %% #38b2fbf0
 async def to_aiter(items):

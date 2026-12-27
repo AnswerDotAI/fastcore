@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.45
+
+### New Features
+
+- Format signatures with parameter labels and read notebook directives from source ([#1036](https://github.com/AnswerDotAI/fastcore/pull/1036)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.44
 
 ### Breaking Changes

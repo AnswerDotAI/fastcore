@@ -11,9 +11,9 @@ Docs: https://fastcore.fast.ai/net.md"""
 # %% auto #0
 __all__ = ['url_default_headers', 'ExceptionsHTTP', 'urlquote', 'urlwrap', 'urlopener', 'HTTP4xxClientError',
            'HTTP5xxServerError', 'urlopen', 'urlread', 'urljson', 'http_media_type', 'urlclean', 'urlretrieve',
-           'urldest', 'urlsave', 'urlvalid', 'uds_url', 'split_uds_url', 'norm_uds_url', 'start_server', 'start_client',
-           'recv_exact', 'tobytes', 'http_response', 'recv_once', 'waitfor', 'is_port_free', 'free_port',
-           'wait_port_free', 'wait_port_free_async', 'can_connect', 'wait_port', 'wait_port_async',
+           'urlname', 'urldest', 'urlsave', 'urlvalid', 'uds_url', 'split_uds_url', 'norm_uds_url', 'start_server',
+           'start_client', 'recv_exact', 'tobytes', 'http_response', 'recv_once', 'waitfor', 'is_port_free',
+           'free_port', 'wait_port_free', 'wait_port_free_async', 'can_connect', 'wait_port', 'wait_port_async',
            'HTTP400BadRequestError', 'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError', 'HTTP403ForbiddenError',
            'HTTP404NotFoundError', 'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError',
            'HTTP407ProxyAuthRequiredError', 'HTTP408RequestTimeoutError', 'HTTP409ConflictError', 'HTTP410GoneError',
@@ -179,11 +179,13 @@ def urlretrieve(url, filename=None, reporthook=None, **kwargs):
     return filename,headers
 
 # %% #78319769
+def urlname(url):
+    "Filename from the URL path, without parameters, query or fragment."
+    return Path(urlclean(url)).name
+
 def urldest(url, dest=None):
-    name = urlclean(Path(url).name)
-    if dest is None: dest = name
-    dest = Path(dest)
-    return dest/name if dest.is_dir() else dest
+    dest = Path(urlname(url) if dest is None else dest)
+    return dest/urlname(url) if dest.is_dir() else dest
 
 # %% #996a44ea
 @delegates(urlretrieve, but=['filename', 'data'])

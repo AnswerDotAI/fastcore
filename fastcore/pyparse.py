@@ -44,6 +44,15 @@ class PySource:
         def pos(i, col): return self.offsets[i-1] + self.char_col(i, col)
         return pos(node.lineno, node.col_offset), pos(node.end_lineno, node.end_col_offset)
 
+    def span_text(self, node):
+        "Return the character offsets and text of an AST node."
+        start,end = self.span(node)
+        return start,end,self.text[start:end]
+
+    def segment(self, node):
+        "Return the original source text of an AST node."
+        return self.span_text(node)[2]
+
 # %% #58f4dbb9
 class PyDef:
     "Structured view of a Python module, class, or function AST node"

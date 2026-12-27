@@ -226,12 +226,13 @@ def png_size(fn):
     return struct.unpack('>ii', head[16:24])
 
 # %% #6f9879a9
-def image_size(fn):
-    "Tuple of `(w, h)` for png, gif, or jpg; `None` otherwise"
+def image_size(fn, mime=None):
+    "Read (width, height) from PNG, GIF or JPEG bytes, a path or a binary stream. Pass a known MIME type to skip detection."
     from fastcore import imghdr
+    if isinstance(fn, (bytes, bytearray, memoryview)): fn = io.BytesIO(fn)
     d = dict(png=png_size, gif=gif_size, jpeg=jpg_size)
     with maybe_open(fn, 'rb') as f:
-        if sz := d.get(imghdr.what(f)): return sz(f)
+        if sz := d.get(mime.removeprefix('image/') if mime else imghdr.what(f)): return sz(f)
 
 # %% #d3aa6edf
 def img_bytes(img, fmt='PNG'):
@@ -1444,9 +1445,12 @@ def type2str(typ:type)->str:
 
 # %% #9ef13805
 def dataclass_src(cls):
-    src = f"@dataclass\nclass {cls.__name__}:\n"
-    for f in dataclasses.fields(cls):
-        d = "" if f.default is dataclasses.MISSING else f" = {f.default!r}"
+    fs = fields(cls)
+    nullable = all(f.default is UNSET for f in fs)
+    dec = 'nullable_dc' if nullable else 'dataclass'
+    src = f"@{dec}\nclass {cls.__name__}:\n"
+    for f in fs:
+        d = "" if nullable or f.default is MISSING else f" = {f.default!r}"
         src += f"    {f.name}: {type2str(f.type)}{d}\n"
     return src
 

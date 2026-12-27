@@ -11,7 +11,7 @@ __all__ = ['Tables', 'Columns', 'get_typ', 'record_class', 'all_dcs', 'create_mo
 from dataclasses import field, fields, make_dataclass
 from enum import Enum
 from typing import Optional, get_args
-from .xtras import UNSET, type2str
+from .xtras import UNSET, dataclass_src
 
 # %% #52a69bf1
 class _Names:
@@ -76,9 +76,7 @@ def _write_dataclasses(mod_fn, classes):
         print('__all__ =', [cls.__name__ for cls in classes], file=f)
         print('from fastcore.xtras import nullable_dc', file=f)
         for t in sorted(types, key=lambda t:t.__name__): print(f'from {t.__module__} import {t.__name__}', file=f)
-        for cls in classes:
-            print('@nullable_dc', f'class {cls.__name__}:', sep='\n', file=f)
-            for col in fields(cls): print(f'    {col.name}: {type2str(col.type)}', file=f)
+        for cls in classes: f.write(dataclass_src(cls))
 
 def create_mod(db, mod_fn, with_views=False, store=True, suf=''):
     "Write a Python module of dataclasses generated from `db`."

@@ -14,13 +14,14 @@ Docs: https://fastcore.fast.ai/nbio.md"""
 __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace', 'cell_replace_lines', 'cell_del_lines',
            'cell_ast_replace', 'CellEdit', 'IMG_MIMES', 'MAXLEN', 'jupyter_json_default', 'nb_lang', 'NbCell',
            'dict2nb', 'read_nb', 'mk_cell', 'new_nb', 'cell_frontmatter', 'md_frontmatter', 'nb_frontmatter',
-           'frontmatter_cells', 'first_code_ln', 'dir_tag', 'nb2dict', 'nb2str', 'record_nb_edit', 'write_nb',
-           'find_id', 'Notebook', 'view_cell', 'cell_edit', 'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell',
-           'repair_nb', 'repair_cell_ids', 'preferred_out', 'join_out', 'mk_stream', 'mk_error', 'mk_result',
-           'mk_display', 'concat_streams', 'preferred_msg_out', 'render_output', 'render_outputs', 'render_text',
-           'item2xml', 'cell2xml', 'cells2xml', 'insert_idx', 'move_items', 'prev_line', 'CellRow', 'CellRows',
-           'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge', 'update_cell', 'is_export_call',
-           'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out', 'apply_out_msg', 'msgs2outs']
+           'frontmatter_cells', 'first_code_ln', 'dir_tag', 'partition_directives', 'directives', 'nb2dict', 'nb2str',
+           'record_nb_edit', 'write_nb', 'find_id', 'Notebook', 'view_cell', 'cell_edit', 'diff_cells', 'validate_cell',
+           'validate_nb', 'repair_cell', 'repair_nb', 'repair_cell_ids', 'preferred_out', 'join_out', 'mk_stream',
+           'mk_error', 'mk_result', 'mk_display', 'concat_streams', 'preferred_msg_out', 'render_output',
+           'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'insert_idx', 'move_items',
+           'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge',
+           'update_cell', 'is_export_call', 'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out',
+           'apply_out_msg', 'msgs2outs']
 
 # %% #954ca1aa
 from .basics import *
@@ -236,20 +237,18 @@ def dir_tag(meta):
     return f'[{tag}]' if tag else ''
 
 # %% #428ecb6a
-@patch
-def _partition(self:NbCell):
+def partition_directives(src, lang='python'):
     "Split source into leading directive lines (with magics and blanks) and the rest"
-    lines = self.source.splitlines(True)
-    i = ifnone(first_code_ln(lines, lang=self.lang_), len(lines))
+    lines = src.splitlines(True)
+    i = ifnone(first_code_ln(lines, lang=lang), len(lines))
     return lines[:i], lines[i:]
 
-@patch
-def _extract_directives(self:NbCell, names=None):
+def _extract_directives(src, lang, names=None):
     "Return the selected directive comments as a dict and an iterator over the remaining lines."
-    dirs,code = self._partition()
+    dirs,code = partition_directives(src, lang)
     found,keep = {},[]
     for line in dirs:
-        d = _directive(line, self.lang_)
+        d = _directive(line, lang)
         if d and (names is None or d[0] in names): found[d[0]] = d[1]
         else: keep.append(line)
     return found,itertools.chain(keep, code)
@@ -257,30 +256,36 @@ def _extract_directives(self:NbCell, names=None):
 @patch
 def source_without_directives(self:NbCell):
     "Cell source without the directive comments, keeping blanks and magics."
-    _,lines = self._extract_directives()
+    _,lines = _extract_directives(self.source, self.lang_)
     return ''.join(lines)
 
 @patch
 def directives_to_meta(self:NbCell, names):
     "Move the named comments into nbdev metadata and trim leading blank lines."
-    found,lines = self._extract_directives(names)
+    found,lines = _extract_directives(self.source, self.lang_, names)
     if not found: return
     meta = self.setdefault('metadata', {})
     meta['nbdev'] = (meta.get('nbdev') or {}) | {k:_unparse_dir(v) for k,v in found.items()}
     self.set_source(itertools.dropwhile(str.isspace, lines))
 
+def _read_directives(src, metadata, lang):
+    cmts,_ = _extract_directives(src, lang)
+    meta = {k:v for k,v in _meta_directives(metadata).items() if k not in cmts}
+    return cmts | meta, set(meta)
+
+def directives(src, metadata=None, lang='python'):
+    "Read leading directives from source and optional cell metadata. Source comments take precedence."
+    return _read_directives(src, metadata, (metadata or {}).get('language', lang))[0]
+
 def _directives_get(self):
     "Directives from leading comments and the metadata `nbdev` key; comments win. Assign a modified copy back to update the cell."
     if '_directives_' not in self:
-        cmts,_ = self._extract_directives()
-        meta = {k:v for k,v in _meta_directives(self.get('metadata')).items() if k not in cmts}
-        self['_meta_names_'] = set(meta)
-        self['_directives_'] = cmts | meta
+        self['_directives_'],self['_meta_names_'] = _read_directives(self.source, self.get('metadata'), self.lang_)
     return dict(self['_directives_'])
 
 # %% #530674c3
 def _write_directives(cell, items, quarto=False):
-    dirs,code = cell._partition()
+    dirs,code = partition_directives(cell.source, cell.lang_)
     lines = [o for o in dirs if _cell_mgc.match(o)]
     for k,v in items:
         suffix = f': {_unparse_dir(v)}' if quarto or v else ''

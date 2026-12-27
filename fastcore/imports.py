@@ -49,6 +49,8 @@ def isinstance_str(x, cls_name):
     names = [t.__name__ for t in type(x).__mro__]
     return any(c in names for c in cls_name)
 
+def any_isinstance_str(t, *args): return any(isinstance_str(a,t) for a in args)
+
 def array_equal(a,b):
     if hasattr(a, '__array__'): a = a.__array__()
     if hasattr(b, '__array__'): b = b.__array__()
@@ -63,9 +65,8 @@ def equals(a,b):
     if any_is_instance(type,a,b): return a==b
     if hasattr(a, '__array_eq__'): return a.__array_eq__(b)
     if hasattr(b, '__array_eq__'): return b.__array_eq__(a)
-    cmp = (array_equal   if isinstance_str(a, 'ndarray') or isinstance_str(b, 'ndarray') else
-           array_equal   if isinstance_str(a, 'Tensor')  or isinstance_str(b, 'Tensor') else
-           df_equal      if isinstance_str(a, 'NDFrame') or isinstance_str(b, 'NDFrame') else
+    cmp = (array_equal   if any_isinstance_str(('ndarray', 'Tensor'), a, b) else
+           df_equal      if any_isinstance_str('NDFrame', a, b) else
            operator.eq   if any_is_instance((str,dict,set), a, b) else
            all_equal     if is_iter(a) or is_iter(b) else
            operator.eq)

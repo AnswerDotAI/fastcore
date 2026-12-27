@@ -21,7 +21,8 @@ Docs: https://fastcore.fast.ai/docments.md"""
 # %% auto #0
 __all__ = ['empty', 'docstring', 'parse_docstring', 'isdataclass', 'get_dataclass_source', 'get_source', 'get_name', 'qual_name',
            'ann_parts', 'docments', 'sig_source', 'extract_docstrings', 'DocmentTbl', 'DocmentList', 'format_params',
-           'DocmentText', 'sig2str', 'can_render', 'ShowDocRenderer', 'split_first_para', 'MarkdownRenderer']
+           'format_signature', 'DocmentText', 'sig2str', 'can_render', 'ShowDocRenderer', 'split_first_para',
+           'MarkdownRenderer']
 
 # %% #4c662acc
 import re,ast,inspect,linecache
@@ -178,11 +179,10 @@ def _docment_srcs(s):
     if isdataclass(s): return [c for c in s.__mro__ if isdataclass(c)]
     res, seen = [], set()
     def _walk(f):
-        if f is None or id(f) in seen: return
+        if id(f) in seen: return
         seen.add(id(f))
         res.append(f)
-        delegates = getattr(f, '__delwraps__', ()) or (getattr(f, '__delwrap__', None),)
-        for delegate in delegates: _walk(delegate)
+        for delegate in getattr(f, '__delwraps__', ()): _walk(delegate)
     _walk(s)
     return res
 
@@ -223,10 +223,10 @@ def _merge_docs(s, sig, comments, returns):
     return docs
 
 # %% #9b62ab20
-def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False, *, display=False):
-    "Get parameter and return documentation from comments, `Annotated` metadata, and NumPy docstrings"
+def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False, *, display=False, sig=None):
+    "Get parameter and return documentation from comments, `Annotated` metadata, and NumPy docstrings. Pass a resolved `sig` to document its parameters."
     if isclass(s) and not is_dataclass(s) and s.__init__ is not object.__init__: s = s.__init__
-    try: sig = signature_ex(s, eval_str=eval_str, display=display)
+    try: sig = sig or signature_ex(s, eval_str=eval_str, display=display)
     except (ValueError, TypeError): return AttrDict()
     comments = _merge_comments(_docment_srcs(s), returns, args_kwargs)
     docs = _merge_docs(s, sig, comments, returns)
@@ -384,6 +384,7 @@ def _fmt_param(nm, p):
 def format_params(
     params, # signature(f).parameters or docments(f, full=True)
     fmt=None, # Format (name, parameter) without any leading * or **
+    *, fmt_ann=inspect.formatannotation, # Annotation formatter for inspect parameters
 ):
     "Return (label, parameter) pairs in signature order, with None for the / and * separators."
     res,prev = [],None
@@ -392,14 +393,32 @@ def format_params(
         kind = p.kind
         if prev==Parameter.POSITIONAL_ONLY and kind!=prev: res.append(('/', None))
         if kind==Parameter.KEYWORD_ONLY and prev not in (Parameter.VAR_POSITIONAL, kind): res.append(('*', None))
-        if fmt is None and isinstance(p, Parameter): label = str(p)
-        else:
-            pre = '*' if kind==Parameter.VAR_POSITIONAL else '**' if kind==Parameter.VAR_KEYWORD else ''
-            label = pre + (fmt or _fmt_param)(name,p)
-        res.append((label, p))
+        if fmt: label = fmt(name,p)
+        elif isinstance(p, Parameter):
+            label = name
+            if p.annotation is not empty: label += ': ' + fmt_ann(p.annotation)
+            if p.default is not empty: label += ('=' if p.annotation is empty else ' = ') + repr(p.default)
+        else: label = _fmt_param(name,p)
+        pre = '*' if kind==Parameter.VAR_POSITIONAL else '**' if kind==Parameter.VAR_KEYWORD else ''
+        res.append((pre + label, p))
         prev = kind
     if prev==Parameter.POSITIONAL_ONLY: res.append(('/', None))
     return res
+
+def format_signature(
+    sig:inspect.Signature, # Resolved signature
+    *, compact=False, # Omit annotations and show each default as an ellipsis without calling repr
+    fmt_ann=inspect.formatannotation, # Format parameter and return annotations
+    params=None, # Show these parameters instead of all of them
+    extra=(), # Labels to append after the parameters
+):
+    "Return signature text and a mapping from parameter names to their displayed labels."
+    def brief(name,p): return name if p.default is empty else name+'=…'
+    ps = sig.parameters if params is None else {p.name:p for p in params}
+    parts = format_params(ps, brief if compact else None, fmt_ann=fmt_ann)
+    text = '(' + ', '.join([s for s,p in parts] + list(extra)) + ')'
+    if not compact and sig.return_annotation is not empty: text += ' -> ' + fmt_ann(sig.return_annotation)
+    return text, {p.name:s for s,p in parts if p is not None}
 
 # %% #4c78c84f
 class DocmentText(_DocmentBase):

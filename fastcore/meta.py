@@ -27,7 +27,8 @@ Docs: https://fastcore.fast.ai/meta.md"""
 
 # %% auto #0
 __all__ = ['test_sig', 'FixSigMeta', 'PrePostInitMeta', 'AutoInit', 'NewChkMeta', 'BypassNewMeta', 'empty2none', 'anno_dict',
-           'use_kwargs_dict', 'use_kwargs', 'delegates', 'method', 'delegated', 'funcs_kwargs', 'metadec', 'splice_sig']
+           'use_kwargs_dict', 'use_kwargs', 'delegates', 'split_kwargs', 'method', 'delegated', 'funcs_kwargs',
+           'metadec', 'splice_sig']
 
 # %% #d26e95dd
 from .imports import *
@@ -154,6 +155,11 @@ def delegates(
         _delegate(to, f, keep, but, sort_args)
         return f
     return _f
+
+def split_kwargs(f, kwargs):
+    "Split `kwargs` into the optional arguments of `f` and the remaining keywords."
+    options = {k for k,p in signature(f).parameters.items() if p.default is not p.empty}
+    return partition_dict(kwargs, lambda k,v: k in options)
 
 # %% #e77203dd
 def method(f):

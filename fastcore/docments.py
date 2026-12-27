@@ -386,13 +386,12 @@ def format_params(
     fmt=None, # Format (name, parameter) without any leading * or **
 ):
     "Return (label, parameter) pairs in signature order, with None for the / and * separators."
-    res,prev,star = [],None,False
+    res,prev = [],None
     for name,p in params.items():
         if name=='return': continue
         kind = p.kind
         if prev==Parameter.POSITIONAL_ONLY and kind!=prev: res.append(('/', None))
-        if kind==Parameter.KEYWORD_ONLY and not star: res.append(('*', None))
-        if kind in (Parameter.VAR_POSITIONAL, Parameter.KEYWORD_ONLY): star = True
+        if kind==Parameter.KEYWORD_ONLY and prev not in (Parameter.VAR_POSITIONAL, kind): res.append(('*', None))
         if fmt is None and isinstance(p, Parameter): label = str(p)
         else:
             pre = '*' if kind==Parameter.VAR_POSITIONAL else '**' if kind==Parameter.VAR_KEYWORD else ''
@@ -440,7 +439,7 @@ def __str__(self:DocmentText):
     if isclass(o) and (o.__flags__ & _TPFLAGS_DISALLOW_INSTANTIATION):
         bases = ', '.join(b.__name__ for b in o.__bases__ if b is not object)
         return (f"class {o.__name__}({bases}):" if bases else f"class {o.__name__}:") + docstr
-    prefix = 'async def' if not isclass(o) and is_async_callable(o) else 'def'
+    prefix = 'async def' if is_async_callable(o) else 'def'
     params = self.params
     if not params and (sig := _clean_text_sig(o)): return f"{prefix} {sig}{docstr}"
     nm = f'{type(o).__name__}.__call__' if _callable_instance(o) and not hasattr(o, '__name__') else get_name(o)

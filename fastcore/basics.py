@@ -41,24 +41,24 @@ Docs: https://fastcore.fast.ai/basics.md"""
 __all__ = ['defaults', 'null', 'num_methods', 'rnum_methods', 'inum_methods', 'arg0', 'arg1', 'arg2', 'arg3', 'arg4', 'Self',
            'type_map', 'ifnone', 'req', 'maybe_attr', 'basic_repr', 'BasicRepr', 'is_array', 'listify', 'tuplify',
            'true', 'NullType', 'tonull', 'kindsort', 'sig_with_params', 'fdelegates', 'get_class', 'mk_class',
-           'wrap_class', 'ignore_exceptions', 'exec_local', 'risinstance', 'ver2tuple', 'Inf', 'in_', 'ret_true',
-           'ret_false', 'stop', 'gen', 'chunked', 'otherwise', 'custom_dir', 'adict', 'AttrDict', 'AttrDictDefault',
-           'NS', 'eval_type', 'type_hints', 'annotations', 'anno_ret', 'signature_ex', 'display_signature',
-           'union2tuple', 'argnames', 'with_cast', 'store_attr', 'init_args', 'attrdict', 'properties', 'id_words',
-           'to_camel', 'to_pascal', 'to_kebab', 'to_snake', 'camel2words', 'camel2snake', 'snake2camel', 'humanize',
-           'class2attr', 'getcallable', 'getattrs', 'hasattrs', 'setattrs', 'try_attrs', 'DepProp', 'GetAttrBase',
-           'GetAttr', 'delegate_attr', 'ShowPrint', 'Int', 'Str', 'Float', 'partition', 'partition_dict', 'flatten',
-           'concat', 'strcat', 'detuplify', 'replicate', 'setify', 'merge', 'groupby', 'last_index', 'filter_dict',
-           'filter_keys', 'filter_values', 'cycle', 'zip_cycle', 'sorted_ex', 'not_', 'argwhere', 'filter_ex',
-           'range_of', 'renumerate', 'first', 'last', 'only', 'nested_attr', 'nested_setdefault', 'nested_callable',
-           'nested_idx', 'set_nested_idx', 'val2idx', 'uniqueify', 'loop_first_last', 'loop_first', 'loop_last',
-           'first_match', 'last_match', 'joins', 'merge_ranges', 'context_ranges', 'fastuple', 'bind', 'mapt', 'map_ex',
-           'compose', 'maps', 'partialler', 'instantiate', 'using_attr', 'negate', 'fail_clean', 'dstar', 'copy_func',
-           'patch_to', 'patch', 'extend_enum', 'compile_re', 'ImportEnum', 'StrEnum', 'str_enum', 'ValEnum', 'Stateful',
-           'NotStr', 'PrettyString', 'FullString', 'even_mults', 'num_cpus', 'add_props', 'str2bool', 'str2int',
-           'str2float', 'str2list', 'str2date', 'str2dt', 'to_bool', 'to_int', 'to_float', 'to_list', 'to_date',
-           'typed', 'exec_new', 'exec_import', 'xdumps', 'revive_dates', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'add',
-           'sub', 'mul', 'truediv', 'is_', 'is_not', 'mod']
+           'wrap_class', 'exec_local', 'risinstance', 'ver2tuple', 'Inf', 'in_', 'ret_true', 'ret_false', 'stop', 'gen',
+           'chunked', 'otherwise', 'custom_dir', 'adict', 'AttrDict', 'AttrDictDefault', 'NS', 'eval_type',
+           'type_hints', 'annotations', 'anno_ret', 'signature_ex', 'display_signature', 'union2tuple', 'argnames',
+           'with_cast', 'store_attr', 'init_args', 'attrdict', 'properties', 'id_words', 'to_camel', 'to_pascal',
+           'to_kebab', 'to_snake', 'camel2words', 'camel2snake', 'snake2camel', 'humanize', 'class2attr', 'getcallable',
+           'getattrs', 'hasattrs', 'setattrs', 'try_attrs', 'DepProp', 'GetAttrBase', 'GetAttr', 'delegate_attr',
+           'ShowPrint', 'Int', 'Str', 'Float', 'partition', 'partition_dict', 'flatten', 'concat', 'strcat',
+           'detuplify', 'replicate', 'setify', 'merge', 'groupby', 'last_index', 'filter_dict', 'filter_keys',
+           'filter_values', 'cycle', 'zip_cycle', 'sorted_ex', 'not_', 'argwhere', 'filter_ex', 'range_of',
+           'renumerate', 'first', 'last', 'only', 'nested_attr', 'nested_setdefault', 'nested_callable', 'nested_idx',
+           'set_nested_idx', 'val2idx', 'uniqueify', 'loop_first_last', 'loop_first', 'loop_last', 'first_match',
+           'last_match', 'joins', 'merge_ranges', 'context_ranges', 'fastuple', 'bind', 'mapt', 'map_ex', 'compose',
+           'maps', 'partialler', 'instantiate', 'using_attr', 'negate', 'fail_clean', 'dstar', 'copy_func', 'patch_to',
+           'patch', 'extend_enum', 'compile_re', 'ImportEnum', 'StrEnum', 'str_enum', 'ValEnum', 'Stateful', 'NotStr',
+           'PrettyString', 'FullString', 'even_mults', 'num_cpus', 'add_props', 'str2bool', 'str2int', 'str2float',
+           'str2list', 'str2date', 'str2dt', 'to_bool', 'to_int', 'to_float', 'to_list', 'to_date', 'typed', 'exec_new',
+           'exec_import', 'xdumps', 'revive_dates', 'lt', 'gt', 'le', 'ge', 'eq', 'ne', 'add', 'sub', 'mul', 'truediv',
+           'is_', 'is_not', 'mod']
 
 # %% #0e91ed82
 from .imports import *
@@ -232,12 +232,6 @@ def wrap_class(nm, *fld_names, funcs=None, **kwargs):
         mk_class(nm, *fld_names, funcs=listify(funcs)+[f], mod=f.__globals__, **kwargs)
         return f
     return _inner
-
-# %% #cfecb839
-class ignore_exceptions:
-    "Context manager to ignore exceptions"
-    def __enter__(self): pass
-    def __exit__(self, *args): return True
 
 # %% #e981e9d1
 def exec_local(code, var_name):

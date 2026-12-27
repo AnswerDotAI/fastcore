@@ -715,9 +715,9 @@ def take_lines(s, pat, atstart=True, atend=False, drop=False):
 
 # %% #ab0758e6
 @patch
-def readlines(self:Path, hint=-1, encoding='utf8'):
+def readlines(self:Path, hint=-1, encoding='utf8', newline=None):
     "Read the content of `self`"
-    with self.open(encoding=encoding) as f: return f.readlines(hint)
+    with self.open(encoding=encoding, newline=newline) as f: return f.readlines(hint)
 
 # %% #5ad0571d
 @patch
@@ -1130,11 +1130,11 @@ class EventTimer:
 
     def add(self, n=1):
         "Record `n` events"
-        if self.duration>self.span:
-            self.hist.append(self.freq)
-            self._reset()
-        self.events +=n
         self.last = perf_counter()
+        if (duration:=self.last-self.start)>self.span:
+            self.hist.append(self.events/duration)
+            self._reset()
+        self.events += n
 
     @property
     def duration(self): return perf_counter()-self.start
@@ -1278,11 +1278,11 @@ def md_sub(
 # %% #e1327b35
 _RE_TBL_SEP = re.compile(r'^ {0,3}\|?\s*:?-{1,}:?\s*(?:\|\s*:?-{1,}:?\s*)+\|?\s*$')
 
-def _md_frontmatter(lines:list[str]) -> tuple[int, int]:
-    i = next((i for i, l in enumerate(lines) if l.strip()), None)
-    if i is None or lines[i].strip() != '---' or i + 1 >= len(lines) or not re.match(r'^[A-Za-z_][\w-]*\s*:', lines[i+1]): return 0, -1
-    j = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == '---'), -1)
-    return (i, j) if j > i else (0, -1)
+def _md_frontmatter(lines:list[str]) -> range:
+    i = next((i for i,l in enumerate(lines) if l.strip()), len(lines))
+    if i+1>=len(lines) or lines[i].strip()!='---' or not re.match(r'^[A-Za-z_][\w-]*\s*:', lines[i+1]): return range(0)
+    j = next((j for j in range(i+1, len(lines)) if lines[j].rstrip() in ('---','...')), -1)
+    return range(i,j+1)
 
 def _md_table_lines(lines:list[str]) -> set[int]:
     tbl, n, i = set(), len(lines), 0
@@ -1306,10 +1306,10 @@ class MdBlock(NamedTuple):
 _RE_MD_LINE = re.compile(r'^(?: {0,3}(?:[-*+]\s|\d+[.)]\s|#{1,6}(?:\s|$)|>|\||[-*_](?:\s*[-*_]){2,}\s*$|</?[a-zA-Z!]|:[a-zA-Z_][\w.-]*:|\.\.\s)|(?: {2,}|\t)\S)')
 _RE_SETEXT = re.compile(r'^ {0,3}(?:={3,}|-{3,})\s*$')
 
-def _is_md_block_line(lines:list[str], i:int, tbl:set[int], fm:tuple[int, int]) -> bool:
-    "True when line `i` belongs to a non-paragraph Markdown block (frontmatter, table, heading, list, doctest, etc.)"
+def _is_md_block_line(lines:list[str], i:int) -> bool:
+    "True when line `i` belongs to a non-paragraph Markdown block (heading, list, doctest, etc.)"
     l = lines[i]
-    if fm[0] <= i <= fm[1] or i in tbl or l.lstrip().startswith('>>>'): return True
+    if l.lstrip().startswith('>>>'): return True
     if _RE_MD_LINE.match(l) or _RE_SETEXT.match(l): return True
     return i + 1 < len(lines) and bool(_RE_SETEXT.match(lines[i+1]))
 
@@ -1319,13 +1319,13 @@ def md_blocks(
 )->list[MdBlock]: # Contiguous `MdBlock(kind, lines, start)` items covering every line of `txt`
     "Segment Markdown `txt` into `'fence'`, `'blank'`, `'block'`, and plain-prose `'para'` blocks."
     lines = txt.splitlines()
-    fm, tbl = _md_frontmatter(lines), _md_table_lines(lines)
+    protected = _md_table_lines(lines).union(_md_frontmatter(lines))
     res, fence, doctest, split_next = [], None, False, False
     for i, l in enumerate(lines):
         fence,ev,_ = _fence_step(l, fence)
         if ev or fence: kind = 'fence'
         elif not l.strip(): kind = 'blank'
-        elif doctest or _is_md_block_line(lines, i, tbl, fm): kind = 'block'
+        elif doctest or i in protected or _is_md_block_line(lines, i): kind = 'block'
         else: kind = 'para'
         if not res or kind != res[-1].kind or ev == 'open' or split_next: res.append(MdBlock(kind, [], i))
         res[-1].lines.append(l)

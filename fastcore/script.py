@@ -85,6 +85,8 @@ Union types such as `int|str` try each type in turn, and `enum` types such as th
 
 `call_parse` parses `sys.argv` when you run the function's file directly with `python foo.py`, `python -m foo` or `%run foo.py`. It also parses arguments on a zero-argument call from the top-level body of a directly run file. Console-script wrappers use this form.
 
+For related commands, write a separate `@call_parse` function for each and register each under `[project.scripts]` in `pyproject.toml`. Use a common prefix followed by a hyphen, as in `ws-add` and `ws-remove`, rather than parsing subcommands. The shell completes command names after `ws-`, and each function handles only its own arguments.
+
 Calls from a notebook, REPL or another function are ordinary Python calls. This includes calls from another `call_parse` function.
 
 CLI calls return integers, including booleans, as exit codes. They discard other return values. Python calls preserve return values. Raise `CliError` to report an error message to CLI users.

@@ -37,6 +37,7 @@ import types,json,re
 from typing import Mapping
 from functools import partial
 from html import escape
+from xml.sax.saxutils import escape as xml_escape, quoteattr
 
 # %% #e1b62c2c
 def _fix_k(k): return k if k=='_' else k.lstrip('_').replace('_', '-')
@@ -164,14 +165,9 @@ def _noescape(s): return '' if s is None else s.__html__() if hasattr(s, '__html
 
 # %% #0255b96f
 def _to_attr(k,v):
-    if isinstance(v,bool): return str(k) if v else ''
-    if isinstance(v,str) and ('&' in v or '<' in v or '>' in v): v = escape(v, quote=False)
-    elif isinstance(v, Mapping): v = json.dumps(v)
-    elif hasattr(v, '__html__'): v = v.__html__()
-    else: v = str(v)
-    if '"' not in v: return f'{k}="{v}"'
-    v = v.replace("'", '&#39;')
-    return f"{k}='{v}'"
+    if v is True: return str(k)
+    value = json.dumps(v) if isinstance(v, Mapping) else str(_noescape(v))
+    return f'{k}={quoteattr(value)}'
 
 def _open_tag(tag, attrs):
     sattrs = ' '.join(_to_attr(k, v) for k, v in attrs.items()
@@ -316,7 +312,6 @@ class XML:
 # %% #642fc6f0
 @patch
 def _render(self:XML, inherited, output):
-    from xml.sax.saxutils import escape as xml_escape, quoteattr
     output.append(f'<{self.tag}')
     for prefix, uri in self.ns.items():
         if inherited.get(prefix)==uri: continue

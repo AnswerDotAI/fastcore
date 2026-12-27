@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.44
+
+### Breaking Changes
+
+- Share notebook rendering and async dispatch, and simplify XML attribute quoting ([#1035](https://github.com/AnswerDotAI/fastcore/pull/1035)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.43
 
 ### New Features

@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.46
+
+### New Features
+
+- Show both sides of long replacements in terminal diffs ([#1037](https://github.com/AnswerDotAI/fastcore/pull/1037)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.45
 
 ### New Features

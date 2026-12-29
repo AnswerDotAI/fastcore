@@ -2,6 +2,14 @@
 
 <!-- do not remove -->
 
+## 2.3.47
+
+### New Features
+
+- Switch edit journal diffs to standard unified diff format ([#1039](https://github.com/AnswerDotAI/fastcore/pull/1039)), thanks to [@jph00](https://github.com/jph00)
+- Infer Config types and defaults from create, and add Config.xdg ([#1038](https://github.com/AnswerDotAI/fastcore/pull/1038)), thanks to [@KeremTurgutlu](https://github.com/KeremTurgutlu)
+
+
 ## 2.3.46
 
 ### New Features

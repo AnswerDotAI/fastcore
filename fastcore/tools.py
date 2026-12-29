@@ -33,7 +33,7 @@ __all__ = ['file_insert_line', 'file_str_replace', 'file_strs_replace', 'file_re
 # %% #578246d2
 import json,time,zlib
 from datetime import datetime
-from difflib import SequenceMatcher
+from difflib import unified_diff
 from .imports import *
 from .meta import delegates,splice_sig
 from .basics import PrettyString
@@ -188,9 +188,10 @@ class _Verbatim:
 def _counted(diff, count):
     "What `count` gives for a recorded `diff`'s added lines and for its removed lines, summed over its hunks"
     added, removed, totals = [], [], [0, 0]
-    for row in [*diff.splitlines()[2:], '---']:
-        if row != '---': (added if row[0] == '+' else removed).append(row.split('|', 2)[2])
-        else: totals, added, removed = [totals[0]+count(added), totals[1]+count(removed)], [], []
+    for row in [*diff.splitlines()[2:], '@@']:
+        if row.startswith('@@'):
+            if added or removed: totals, added, removed = [totals[0]+count(added), totals[1]+count(removed)], [], []
+        elif row[:1] in '+-': (added if row[0] == '+' else removed).append(row[1:])
     return tuple(totals)
 
 class JournalStat(_Verbatim, dict):
@@ -237,17 +238,15 @@ def record_edit(
     if not (jdir := os.environ.get('EDIT_JOURNAL')): return
     ol,nl = old.splitlines(),new.splitlines()
     if ol == nl: return
-    hunks = [[*(f'-{lnhash(k+1, ol[k])}{ol[k]}' for k in range(i1, i2)), *(f'+{lnhash(k+1, nl[k])}{nl[k]}' for k in range(j1, j2))]
-        for tag, i1, i2, j1, j2 in SequenceMatcher(None, ol, nl, autojunk=False).get_opcodes() if tag != 'equal']
     p = str(Path(path).expanduser().absolute())
     lbl = f'{p}:{cell}' if cell else p
-    rows = [r for i, h in enumerate(hunks) for r in ((['---'] if i else []) + h)]
-    added, removed = sum(r[0]=='+' for h in hunks for r in h), sum(r[0]=='-' for h in hunks for r in h)
+    rows = list(unified_diff(ol, nl, lbl, lbl, n=0, lineterm=''))
+    added, removed = sum(r.startswith('+') for r in rows[2:]), sum(r.startswith('-') for r in rows[2:])
     author = os.environ.get('EDIT_AUTHOR') or 'unknown'
     name = ''.join(c if c.isascii() and (c.isalnum() or c in '._-') else '_' for c in author)
     d = Path(jdir).expanduser()
     d.mkdir(parents=True, exist_ok=True)
-    rec = dict(time=time.time(), author=author, path=p, cell=cell, added=added, removed=removed, diff='\n'.join([f'--- {lbl}', f'+++ {lbl}', *rows]))
+    rec = dict(time=time.time(), author=author, path=p, cell=cell, added=added, removed=removed, diff='\n'.join(rows))
     with open(d/f'{name}.jsonl', 'a', encoding='utf-8') as f: f.write(json.dumps(rec) + '\n')
 
 # %% #95e7799b

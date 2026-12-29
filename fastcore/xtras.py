@@ -8,9 +8,9 @@ IO utilities include:
 - `untar_dir`: extract an archive, creating a containing directory when needed.
 - `globtastic`: recursively find files with include and exclude filters.
 
-`Config` reads and writes an ini file with one `DEFAULT` section. Access keys as attributes, items, or with `.get(key, default)`. Use `create=` to supply initial contents for a missing file.
+`Config` reads and writes an ini file with one `DEFAULT` section. Access keys as attributes, items, or with `.get(key, default)`. Use `create=` to supply initial contents and in-memory defaults for missing keys.
 
-`types=` converts values on read. `Path` values resolve relative to the config file's directory. `Config.find(name)` searches a directory and its parents for the file.
+`types=` converts values on read (inferred from `create=` values unless overridden), `Path` values resolve relative to the config file's directory, and `warn_unknown=True` warns on extra keys. `Config.find(name)` searches a directory and its parents, and `Config.xdg(app)` loads an XDG config file.
 
 `dict2obj` converts nested dicts to `AttrDict` and lists to `L`, allowing attribute access such as `d.b.c`. `obj2dict` reverses the conversion:
 
@@ -610,9 +610,10 @@ def find_file_parents(
 # %% #11212a22
 class Config:
     "Reading and writing `ConfigParser` ini files"
-    def __init__(self, cfg_path, cfg_name, create=None, save=True, extra_files=None, types=None, **cfg_kwargs):
+    def __init__(self, cfg_path, cfg_name, create=None, save=True, extra_files=None, types=None, *, warn_unknown=False, **cfg_kwargs):
         from configparser import ConfigParser
-        self.types = types or {}
+        inferred = {k: type(v) for k,v in (create or {}).items() if v is not None}
+        self.types = inferred | (types or {})
         cfg_path = Path(cfg_path).expanduser().absolute()
         self.config_path,self.config_file = cfg_path,cfg_path/cfg_name
         self._cfg = ConfigParser(**cfg_kwargs)
@@ -623,6 +624,10 @@ class Config:
             if save:
                 cfg_path.mkdir(exist_ok=True, parents=True)
                 save_config_file(self.config_file, create)
+        for k,v in (create or {}).items(): self.d.setdefault(k, str(v))
+        if warn_unknown:
+            for k in sorted(set(self.d) - set(self.types) - set(create or ())):
+                print(f"Warning: unknown config key '{k}' in {self.config_file} (ignored)")
 
     def __repr__(self): return repr(dict(self._cfg.items('DEFAULT', raw=True)))
     def __setitem__(self,k,v): self.d[k] = str(v)
@@ -655,6 +660,20 @@ def find(cls:Config, cfg_name, cfg_path=None, **kwargs):
     "Search `cfg_path` and its parents to find `cfg_name`"
     p = find_file_parents(cfg_name, cfg_path)
     return cls(p, cfg_name, **kwargs) if p else None
+
+@patch(cls_method=True)
+@delegates(Config.__init__)
+def xdg(
+    cls:Config,
+    app:str,            # Sub-directory under `xdg_config_home()`
+    cfg_name:str=None,  # Config filename; defaults to `f'{app}.conf'`
+    path=None,          # Explicit config file path overriding the XDG location
+    **kwargs
+):
+    "Load `cfg_name` under `xdg_config_home()/app`, or at explicit `path`"
+    from fastcore.xdg import xdg_config_home
+    p = Path(path).expanduser() if path else xdg_config_home()/app/ifnone(cfg_name, f'{app}.conf')
+    return cls(p.parent, p.name, **kwargs)
 
 # %% #6368c600
 class Unset(Enum):

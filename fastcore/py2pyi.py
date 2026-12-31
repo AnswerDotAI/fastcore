@@ -13,7 +13,7 @@ import ast, re, os, importlib.util, importlib.machinery
 from ast import parse, unparse
 from inspect import signature, getsource
 from .utils import *
-from .pyparse import decor_id, patch_targets
+from .pyparse import decor_id, patch_targets, str_expr
 
 # %% #444ab985
 def imp_mod(module_path, package=None):
@@ -49,79 +49,13 @@ def has_deco(node:Union[ast.FunctionDef,ast.AsyncFunctionDef], name:str)->bool:
     "Check if a function node `node` has a decorator named `name`"
     return any(decor_id(d)==name for d in getattr(node, 'decorator_list', []))
 
-# %% #8fd0818d
-def _get_proc(node):
-    if isinstance(node, ast.ClassDef): return _proc_class
-    if not isinstance(node, functypes): return None
-    if not has_deco(node, 'delegates'): return _proc_body
-    if patch_targets(node): return _proc_patched
-    return _proc_func
-
-# %% #cc1a0b3f
-def _proc_tree(tree, mod):
-    for node in tree.body:
-        proc = _get_proc(node)
-        if proc: proc(node, mod)
-
-# %% #8721e51d-858e-4f4c-9de7-db7ce8c48ff9
-def _clean_patched_node(node):
-    "Clean the patched node in-place."
-    # When moving a patched node to its parent, we no longer need the patch decorator and parent annotation.
-    node.decorator_list = [deco for deco in node.decorator_list if decor_id(deco) != "patch"]
-    node.args.args[0].annotation = None
-
-# %% #71c676fb-dea7-466b-965c-36ded7fabf87
-def _is_empty_class(node):
-    if not isinstance(node, ast.ClassDef): return False
-    if len(node.body) != 1: return False
-    child = node.body[0]
-    if isinstance(child, ast.Pass): return True
-    if isinstance(child, ast.Expr) and isinstance(child.value, ast.Constant) and (child.value.value is ... or isinstance(child.value.value, str)): return True
-    return False
-
 # %% #7f34cb57-c780-44a3-b7e8-99d763e51211
 def _add_patched_node_to_parent(node, parent):
-    "Add a patched node to its parent."
-    # if the patch node updates an existing class method, let's replace it.
-    for i, child in enumerate(parent.body):
-        if hasattr(child, "name") and child.name == node.name:
+    for i,child in enumerate(parent.body):
+        if getattr(child, 'name', None) == node.name:
             parent.body[i] = node
             return
-    # if we've made it this far the patched node must be new, so we append it to the parent's list of children
-    if _is_empty_class(parent): parent.body = [node]
-    else: parent.body.append(node)
-
-# %% #689de555-af4a-4abd-ac6c-2296c2ca3a24
-def _proc_patches(tree, mod):
-    "Move all patched methods to their parents."
-    class_nodes = {}  # {class_name: position in node tree}
-    i = 0
-    while i < len(tree.body):
-        node = tree.body[i]
-        if isinstance(node, ast.ClassDef):
-            # patched nodes can access their parent using different scopes:
-            #  - local scope (e.g. self: A)
-            #  - modular scope (e.g. self: example.A) [used by @delegates]
-            class_nodes.update({node.name: i, f"{mod.__name__}.{node.name}": i})
-        elif isinstance(node, functypes) and has_deco(node, "patch"):
-            parents = patch_targets(node)
-            parents_in_mod = [parent for parent in parents if parent in class_nodes]
-            # we can move the patched node if at least one parent lives in the current module
-            if parents_in_mod:
-                _clean_patched_node(node)
-                for parent in parents_in_mod:
-                    parent_node = tree.body[class_nodes[parent]]
-                    _add_patched_node_to_parent(node, parent_node)
-                tree.body.pop(i)
-                i -= 1  # as we've removed the patched node from the tree we need to decrement the loop counter
-        i += 1
-
-# %% #01816c3e
-def _proc_mod(mod):
-    tree = _get_tree(mod)
-    _proc_tree(tree, mod)
-    _proc_patches(tree, mod)
-    return tree
+    parent.body.append(node)
 
 # %% #936f551a
 def sig2str(sig):
@@ -137,42 +71,52 @@ def ast_args(func):
 
 # %% #c7e1ee39
 def _body_ellip(n: ast.AST):
-    stidx = 1 if isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant) and isinstance(n.body[0].value.value, str) else 0
+    stidx = 1 if str_expr(n.body[0]) is not None else 0
     n.body[stidx:] = [ast.Expr(ast.Constant(...))]
 
 # %% #741c3d0b
-def _update_func(node, sym):
-    "Replace the parameter list of the source code of a function `f` with a different signature, replace its body with `...`, and remove any `'delegates'` decorators."
-    # sym_args contains the complete set of node args including any delegates kwargs.
-    # when adding the delegates kwargs any annotation with a user-defined type is given a fully qualified name (e.g. mod.submod.func).
-    # unfortunately the fully qualified names don't match the import statements in the node tree.
-    # this can break downstream applications such as "jump to definition" in IDEs.
-    # to resolve this issue we replace the annotations of user-defined types with the original annotations.
-    sym_args = ast_args(sym)
-    node_args = {arg.arg: arg.annotation for arg in node.args.args + node.args.kwonlyargs}
-    for arg in sym_args.args + sym_args.kwonlyargs: arg.annotation = node_args.get(arg.arg, arg.annotation)
-    node.args = sym_args
+def _stub_function(node, scope, targets):
+    "Replace the body with an ellipsis and expand any delegated parameters."
     _body_ellip(node)
+    if not has_deco(node, 'delegates'): return
+    owner = getattr(scope, targets[0]) if targets else scope
+    args = ast_args(getattr(owner, node.name))
+    # Runtime signatures can qualify a type name differently from its import in the source.
+    annotations = {a.arg:a.annotation for a in node.args.args + node.args.kwonlyargs}
+    for a in args.args + args.kwonlyargs: a.annotation = annotations.get(a.arg, a.annotation)
+    node.args = args
     node.decorator_list = [d for d in node.decorator_list if decor_id(d) != 'delegates']
 
-# %% #77c148b5
-def _proc_body(node, mod): _body_ellip(node)
+# %% #8721e51d-858e-4f4c-9de7-db7ce8c48ff9
+def _move_patch(node, targets, classes):
+    "Move a patch into each target class defined earlier in this module."
+    parents = [classes[t] for t in targets if t in classes]
+    if not parents or not has_deco(node, 'patch'): return False
+    node.decorator_list = [d for d in node.decorator_list if decor_id(d) != 'patch']
+    node.args.args[0].annotation = None
+    for parent in parents: _add_patched_node_to_parent(node, parent)
+    return True
 
-# %% #20a4bd05
-def _proc_func(node, mod):
-    sym = getattr(mod, node.name)
-    _update_func(node, sym)
+# %% #689de555-af4a-4abd-ac6c-2296c2ca3a24
+def _proc_tree(tree, mod):
+    "Expand delegated signatures and move module-level patches to their local classes in source order."
+    classes, body = {}, []
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            _proc_tree(node, getattr(mod, node.name))
+            if isinstance(tree, ast.Module): classes[node.name] = classes[f'{mod.__name__}.{node.name}'] = node
+        elif isinstance(node, functypes):
+            targets = patch_targets(node)
+            _stub_function(node, mod, targets)
+            if _move_patch(node, targets, classes): continue
+        body.append(node)
+    tree.body = body
 
-# %% #c0743766
-def _proc_patched(node, mod):
-    cls = getattr(mod, patch_targets(node)[0])
-    sym = getattr(cls, node.name)
-    _update_func(node, sym)
-
-# %% #07ba304d
-def _proc_class(node, mod):
-    cls = getattr(mod, node.name)
-    _proc_tree(node, cls)
+# %% #01816c3e
+def _proc_mod(mod):
+    tree = _get_tree(mod)
+    _proc_tree(tree, mod)
+    return tree
 
 # %% #d149d1a9
 def create_pyi(fn, package=None):

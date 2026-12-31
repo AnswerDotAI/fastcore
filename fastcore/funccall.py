@@ -26,14 +26,13 @@ empty = inspect.Parameter.empty
 # %% #4d5dc245
 def _param(info, evalable=False):
     "JSON schema non-type metadata for a parameter"
-    pschema = dict(description=info.docment or "")
-    if info.default is not empty:
-        if evalable:
-            try: ast.literal_eval(repr(info.default))
-            except: pschema["default"] = str(info.default)
-            else: pschema["default"] = info.default
-        else: pschema["default"] = info.default
-    return pschema
+    res = dict(description=info.docment or "")
+    value = info.default
+    if value is empty: return res
+    if evalable:
+        try: ast.literal_eval(repr(value))
+        except (ValueError, SyntaxError): value = str(value)
+    return res | dict(default=value)
 
 # %% #f77bea1c
 custom_types = {Path, bytes, Decimal, UUID}
@@ -48,73 +47,83 @@ def _type_str(t):
     return base
 
 # %% #c141588b
+class _Schema:
+    "One definitions table and parameter policy for the entire schema, including nested objects."
+    def __init__(self, defs=None, evalable=False, skip_hidden=False):
+        self.standalone = defs is None
+        self.defs = {} if self.standalone else defs
+        self.evalable,self.skip_hidden = evalable,skip_hidden
+
+    def finish(self, schema):
+        "Only a standalone schema needs its definitions attached."
+        if self.standalone and self.defs: schema['$defs'] = self.defs
+        return schema
+
 def handle_type(t, defs):
-    "Convert a type annotation to JSON Schema"
+    "Convert an annotation to JSON Schema. Pass a dictionary to collect definitions or None for a self-contained schema."
+    ctx = _Schema(defs)
+    return ctx.finish(ctx.annotation(t))
+
+@patch
+def annotation(self:_Schema, t):
     t,_ = ann_parts(t)
     if t is empty: raise TypeError("Missing type annotation")
     if t in (object, Any): raise TypeError(f"Can't make a schema for {t!r}")
     ot = ifnone(get_origin(t), t)
     if t is NoneType: return {'type': 'null'}
-    if ot in (Union, UnionType): return union_schema(t, defs)
+    if ot in (Union, UnionType): return self.union(t)
     if t in custom_types: return {'type': 'string', 'format': t.__name__}
-    if ot in (dict, tuple, list, set): return _container_schema(ot, get_args(t), defs)
+    if ot in (dict, tuple, list, set): return self.container(ot, get_args(t))
     if isinstance(t, type) and not issubclass(t, (int, float, str, bool)) and t.__module__ != 'builtins' or inspect.isfunction(t):
-        defs[t.__name__] = _get_nested_schema(t)
+        if t.__name__ not in self.defs: self.defs[t.__name__],_ = self.object_schema(t)
         return {'$ref': f'#/$defs/{t.__name__}'}
     return {'type': _type_str(t)}
 
 # %% #8117a844
-def _container_schema(ot, args, defs):
+@patch
+def container(self:_Schema, ot, args):
     "JSON Schema for `dict`, `tuple`, `list`, or `set` annotations"
-    if ot is dict: return {'type': 'object', 'additionalProperties': handle_type(args[1], defs)} if args else {'type': 'object'}
+    if ot is dict: return {'type': 'object', 'additionalProperties': self.annotation(args[1])} if args else {'type': 'object'}
     if ot is tuple:
         if not args: return {'type': 'array', 'items': {}}
-        if args[-1] is Ellipsis: return {'type': 'array', 'items': handle_type(args[0], defs)}
-        prefix = [handle_type(a, defs) for a in args]
+        if args[-1] is Ellipsis: return {'type': 'array', 'items': self.annotation(args[0])}
+        prefix = [self.annotation(a) for a in args]
         items = prefix[0] if all(p == prefix[0] for p in prefix) else {'anyOf': prefix}
         return dict(type='array', prefixItems=prefix, items=items, minItems=len(args), maxItems=len(args))
-    schema = {'type': 'array', 'items': handle_type(args[0], defs) if args else {'type': 'string'}}
+    schema = {'type': 'array', 'items': self.annotation(args[0]) if args else {'type': 'string'}}
     return schema | {'uniqueItems': True} if ot is set else schema
 
 # %% #e6a91e79
-def _schemable(t, defs=None):
-    "JSON Schema for type `t`, or None if `t` has no schema representation"
-    try: return handle_type(t, defs)
-    except TypeError: return None
-
 def union_schema(t, defs=None):
-    "Schema for union type `t`: its schema-representable members, unwrapped if only one, `anyOf` otherwise"
-    args = list(filter(None, (_schemable(a, defs) for a in get_args(t))))
+    "Use `anyOf` for representable union members, unwrapping a single member. Supply `defs` to collect nested definitions outside the result."
+    ctx = _Schema(defs)
+    return ctx.finish(ctx.union(t))
+
+@patch
+def union(self:_Schema, t):
+    args = []
+    for a in get_args(t):
+        try: args.append(self.annotation(a))
+        except TypeError: pass
     if not args: raise TypeError(f"No schema-representable member in {t!r}")
     return args[0] if len(args)==1 else {"anyOf": args}
 
 # %% #e0840bf5
-def _process_property(name, obj, props, req, defs, evalable=False):
-    "Process a single property of the schema"
-    p = _param(obj, evalable=evalable)
-    props[name] = p
-    if obj.default is empty: req[name] = True
-    try: p.update(handle_type(obj.anno, defs))
-    except TypeError as e: raise TypeError(f"Parameter {name!r}: {e}") from None
-    if 'anyOf' in p: p.pop('type', None)
-
-# %% #38b0f97e
-def _get_nested_schema(obj, evalable=False, skip_hidden=False):
-    "Generate nested JSON schema for a class or function"
-    d = docments(obj, full=True)
-    props, req, defs = {}, {}, {}
-
-    for n, o in d.items():
-        if n != 'return' and n != 'self' and not (skip_hidden and n.startswith('_')):
-            _process_property(n, o, props, req, defs, evalable=evalable)
-
-    tkw = {}
-    if isinstance(obj, type): tkw['title']=obj.__name__
-    schema = dict(type='object', properties=props, **tkw)
-    if req: schema['required'] = list(req)
-    if defs: schema['$defs'] = defs
-    return schema
-
+@patch
+def object_schema(self:_Schema, obj):
+    "Build the input schema and return docment from a single signature."
+    docs = docments(obj, full=True)
+    ret = docs.pop('return', None)
+    props,req = {},[]
+    for name,p in docs.items():
+        if name=='self' or (self.skip_hidden and name.startswith('_')): continue
+        try: props[name] = _param(p, self.evalable) | self.annotation(p.anno)
+        except TypeError as e: raise TypeError(f"Parameter {name!r}: {e}") from None
+        if p.default is empty: req.append(name)
+    schema = dict(type='object', properties=props)
+    if isinstance(obj, type): schema['title'] = obj.__name__
+    if req: schema['required'] = req
+    return schema,ret
 
 # %% #748da965
 def get_schema(
@@ -130,18 +139,17 @@ def get_schema(
         orig_doc = f.__doc__
         f = f.__call__
     else: orig_doc = None
-    schema = _get_nested_schema(f, evalable=evalable, skip_hidden=skip_hidden)
+    ctx = _Schema(evalable=evalable, skip_hidden=skip_hidden)
+    schema,ret = ctx.object_schema(f)
     desc = f.__doc__ or orig_doc
     assert desc, "Docstring missing!"
-    d = docments(f, full=True)
-    ret = d.pop('return')
-    has_type = (ret.anno is not empty) and (ret.anno is not None)
-    has_doc = ret.docment
-    if has_type or has_doc:
-        type_str = f'type: {_type_str(ret.anno)}' if has_type else None
-        ret_str = f'{ret.docment} ({type_str})' if has_type and has_doc else (type_str if has_type else ret.docment)
-        desc += f'\n\nReturns:\n- {ret_str}'
-    return {"name": name or f.__name__, "description": desc, pname: schema}
+    if ret:
+        result = ret.docment
+        if ret.anno is not empty and ret.anno is not None:
+            typ = f'type: {_type_str(ret.anno)}'
+            result = f'{result} ({typ})' if result else typ
+        if result: desc += f'\n\nReturns:\n- {result}'
+    return {"name": name or f.__name__, "description": desc, pname: ctx.finish(schema)}
 
 # %% #782c4415
 def mk_ns(fs):
@@ -154,16 +162,10 @@ def mk_ns(fs):
 
 # %% #6ef23838
 def _ann_outer(ann, types):
-    "Find the outer annotation type if it matches `types`, including inside unions"
-    if (origin := get_origin(ann)) in (Union, UnionType): return first(o for a in get_args(ann) if (o := _ann_outer(a, types)))
+    "Does the annotation match `types`, either directly or in a union?"
+    if (origin := get_origin(ann)) in (Union, UnionType): return any(_ann_outer(a, types) for a in get_args(ann))
     origin = origin or ann
-    return origin if isinstance(origin, type) and issubclass(origin, types) else None
-
-def _allows_str(ann):
-    "Whether annotation accepts strings directly"
-    if ann is str or (isinstance(ann, type) and issubclass(ann, str)): return True
-    if get_origin(ann) in (Union, UnionType): return any(_allows_str(a) for a in get_args(ann))
-    return False
+    return isinstance(origin, type) and issubclass(origin, types)
 
 # %% #8c886183
 def coerce_inputs(func, inputs):
@@ -176,12 +178,12 @@ def coerce_inputs(func, inputs):
         if ann in custom_types:
             res[k] = ann(v)
             continue
-        cont, arr = _ann_outer(ann, (dict,list,tuple,set)), _ann_outer(ann, (list,tuple,set))
-        if cont and isinstance(v, str) and not _allows_str(ann):
+        arr = _ann_outer(ann, (list,tuple,set))
+        if isinstance(v, str) and (arr or _ann_outer(ann, dict)) and not _ann_outer(ann, str):
             try: v = ast.literal_eval(v)
             except Exception: pass
+            if arr and isinstance(v, str): v = [v]
         if arr and v == {}: v = []
-        elif arr and isinstance(v, str) and not _allows_str(ann): v = [v]
         res[k] = ann(**v) if isinstance(v, dict) and callable(ann) else v
     return res
 
@@ -237,38 +239,39 @@ async def call_func_async(fc_name, fc_inputs, ns=None, raise_on_err=True):
         else: return traceback.format_exc()
 
 # %% #5a2588d5
-type_map = dict(string=str, boolean=bool, integer=int, number=float, array=list, object=dict)
+type_map = {v:k for k,v in _tmap.items()}
 
 def mk_param(orig, props, req, pynm=None):
     "Create a `Parameter` for `orig` with schema `props`"
     pynm = ifnone(pynm, orig)
-    kind = Parameter.POSITIONAL_OR_KEYWORD if orig in req else Parameter.KEYWORD_ONLY
-    default = Parameter.empty if orig in req else props.get('default')
-    if props.get('type') == 'array' and 'items' in props:
-        item_type = type_map.get(props['items'].get('type'), Any)
-        anno = list[item_type]
-    else: anno = type_map.get(props.get('type'), Any)
+    if orig in req: kind,default = Parameter.POSITIONAL_OR_KEYWORD,Parameter.empty
+    else: kind,default = Parameter.KEYWORD_ONLY,props.get('default')
+    anno = type_map.get(props.get('type'), Any)
+    if anno is list and 'items' in props: anno = list[type_map.get(props['items'].get('type'), Any)]
     if (d := props.get('description')): anno = Annotated[anno, d]
     return Parameter(pynm, kind, default=default, annotation=anno)
 
 # %% #a8befff6
-def schema2sig(tool):
-    "Convert json schema `tool` to a `Signature`"
-    props, req = tool.inputSchema['properties'], tool.inputSchema.get('required', [])
+def _tool_sig(tool):
+    schema = tool.inputSchema
+    props,req = schema.get('properties') or {},set(schema.get('required') or ())
     py2orig = _nm_map(props)
-    params = sorted([mk_param(orig, props[orig], req, pynm) for pynm, orig in py2orig.items()], key=lambda p: p.kind)
-    return Signature(params)
+    params = [mk_param(orig, props[orig], req, pynm) for pynm,orig in py2orig.items()]
+    return Signature(sorted(params, key=lambda p: p.kind)),py2orig
+
+def schema2sig(tool):
+    "Convert JSON schema `tool` to a `Signature`"
+    return _tool_sig(tool)[0]
 
 # %% #bb16561a
 def mk_tool(dispfn, tool):
     "Create a callable function from a JSON schema tool definition"
-    sig = schema2sig(tool)
-    py2orig = _nm_map(tool.inputSchema['properties'])
+    sig,py2orig = _tool_sig(tool)
     def fn(*args, **kwargs):
         bound = sig.bind(*args, **kwargs)
-        kwargs = {py2orig.get(k, k):v for k,v in bound.arguments.items()}
+        kwargs = {py2orig[k]:v for k,v in bound.arguments.items()}
         return dispfn(tool.name, **kwargs)
-    fn.__doc__ = tool.description
+    fn.__doc__ = getattr(tool, 'description', None)
     fn.__signature__ = sig
     fn.__name__ = fn.__qualname__ = tool.name
     fn.__annotations__ = {k: p.annotation for k, p in sig.parameters.items()}

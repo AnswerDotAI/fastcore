@@ -20,8 +20,9 @@ Docs: https://fastcore.fast.ai/docments.md"""
 
 # %% auto #0
 __all__ = ['empty', 'docstring', 'parse_docstring', 'isdataclass', 'get_dataclass_source', 'get_source', 'get_name', 'qual_name',
-           'ann_parts', 'docments', 'sig_source', 'extract_docstrings', 'DocmentTbl', 'DocmentList', 'DocmentText',
-           'sig2str', 'can_render', 'ShowDocRenderer', 'split_first_para', 'MarkdownRenderer']
+           'ann_parts', 'ann_doc', 'docments', 'sig_source', 'extract_docstrings', 'DocmentTbl', 'DocmentList',
+           'format_params', 'format_signature', 'DocmentText', 'sig2str', 'property_func', 'doc_target', 'can_render',
+           'ShowDocRenderer', 'split_first_para', 'MarkdownRenderer']
 
 # %% #4c662acc
 import re,ast,inspect,linecache
@@ -95,11 +96,6 @@ def get_source(s):
     return src if _defines(src, f) else _relocated_source(f)
 
 # %% #40e3f274
-def _get_property_name(p):
-    "Get the name of property `p`"
-    if hasattr(p, 'fget'): return p.fget.func.__qualname__ if hasattr(p.fget, 'func') else p.fget.__qualname__
-    else: return next(iter(re.findall(r'\'(.*)\'', str(p)))).split('.')[-1]
-
 def get_name(obj):
     "Get the name of `obj`"
     if isinstance(obj, partial):
@@ -109,7 +105,7 @@ def get_name(obj):
     if hasattr(obj, '__name__'):       return obj.__name__
     elif getattr(obj, '_name', False): return obj._name
     elif hasattr(obj,'__origin__'):    return str(obj.__origin__).split('.')[-1]
-    elif type(obj)==property:          return _get_property_name(obj)
+    elif type(obj)==property:          return getattr(obj.fget, 'func', obj.fget).__qualname__
     elif callable(obj):                return type(obj).__name__
     else:                              return str(obj).split('.')[-1]
 
@@ -122,50 +118,38 @@ def qual_name(obj):
     return get_name(obj)
 
 # %% #91c0d15f
-def _parses(s):
-    "Parse source of function, method, or dataclass `s`"
-    try: return parse(dedent(get_source(s) or ''))
+def _source_def(s):
+    "Source text and its single definition, if any"
+    try:
+        src = get_source(s) or ''
+        body = parse(dedent(src)).body
     except SyntaxError:
         if isinstance(s,str): raise
-        return parse('')   # a live object whose source line does not parse alone, such as a lambda inside a call: no docments
+        return '', None  # A live lambda inside a call may not parse on its own
+    return src, body[0] if len(body)==1 else None
 
-def _tokens(s):
-    "Tokenize Python code in string or function object `s`"
-    s = get_source(s)
-    if not s: return []
-    return tokenize(BytesIO(s.encode('utf-8')).readline)
-
-_clean_re = re.compile(r'^\s*#(.*)\s*$')
-def _clean_comment(s):
-    res = _clean_re.findall(s)
-    return res[0] if res else None
+def _comments(src):
+    tokens = tokenize(BytesIO(src.encode()).readline)
+    return {t.start[0]:t.string[1:] for t in tokens if t.type==COMMENT}
 
 # %% #448097bb
-def _param_locs(s, returns=True, args_kwargs=False):
+def _param_locs(defn, returns, args_kwargs):
     "`dict` of parameter line numbers to names"
-    body = (s if isinstance(s, ast.Module) else _parses(s)).body
-    if len(body)==1:
-        defn = body[0]
-        if isinstance(defn, (FunctionDef, AsyncFunctionDef)):
-            res = {arg.lineno:arg.arg for arg in [*defn.args.posonlyargs, *defn.args.args]}
-            # Add *args if present
-            if defn.args.vararg: res[defn.args.vararg.lineno] = defn.args.vararg.arg
-            # Add keyword-only args
-            res.update({arg.lineno:arg.arg for arg in defn.args.kwonlyargs})
-            # Add **kwargs if present
-            if defn.args.kwarg and args_kwargs: res[defn.args.kwarg.lineno] = defn.args.kwarg.arg
-            if returns and defn.returns: res[defn.returns.lineno] = 'return'
-            return res
-        elif isinstance(defn, ast.ClassDef):
-            res = {arg.lineno:arg.target.id for arg in defn.body if isinstance(arg, AnnAssign) and isinstance(arg.target, ast.Name)}
-            return res
-    return None
+    if isinstance(defn, ast.ClassDef):
+        return {a.lineno:a.target.id for a in defn.body if isinstance(a, AnnAssign) and isinstance(a.target, ast.Name)}
+    if not isinstance(defn, (FunctionDef, AsyncFunctionDef)): return {}
+    a = defn.args
+    args = [*a.posonlyargs, *a.args, a.vararg, *a.kwonlyargs]
+    if args_kwargs: args.append(a.kwarg)
+    res = {arg.lineno:arg.arg for arg in args if arg}
+    if returns and defn.returns: res[defn.returns.lineno] = 'return'
+    return res
 
 # %% #93930c1f
 empty = Parameter.empty
 
 # %% #6434e80e
-def _get_comment(line, arg, comments, parms, start=0):
+def _get_comment(line, comments, parms, start):
     if line in comments: return comments[line].strip()
     line -= 1
     res = []
@@ -174,37 +158,40 @@ def _get_comment(line, arg, comments, parms, start=0):
         line -= 1
     return dedent('\n'.join(reversed(res))) if res else None
 
-def _get_full(p, docs, eval_str=False):
-    anno = p.annotation
-    if anno==empty:
-        if p.default is not empty and p.default is not None: anno = type(p.default)
-        elif eval_str: anno = None
-    return AttrDict(docment=docs.get(p.name), anno=anno, default=p.default, kind=p.kind)
+def _get_full(sig, docs, eval_str=False):
+    res = AttrDict()
+    for name,p in sig.parameters.items():
+        anno = p.annotation
+        if anno is empty:
+            if p.default is not empty and p.default is not None: anno = type(p.default)
+            elif eval_str: anno = None
+        res[name] = AttrDict(docment=docs.get(name), anno=anno, default=p.default, kind=p.kind)
+    if 'return' in docs: res['return'] = AttrDict(docment=docs['return'], anno=sig.return_annotation, default=empty)
+    return res
 
 # %% #a79599a4
 def _docment_srcs(s):
     if isdataclass(s): return [c for c in s.__mro__ if isdataclass(c)]
     res, seen = [], set()
     def _walk(f):
-        if f is None or id(f) in seen: return
+        if id(f) in seen: return
         seen.add(id(f))
         res.append(f)
-        delegates = getattr(f, '__delwraps__', ()) or (getattr(f, '__delwrap__', None),)
-        for delegate in delegates: _walk(delegate)
+        for delegate in getattr(f, '__delwraps__', ()): _walk(delegate)
     _walk(s)
     return res
 
 # %% #dcd1bab9
 def _merge_comments(srcs, returns=True, args_kwargs=False):
     docs = {}
-    for src in listify(srcs):
-        tree = _parses(src)
-        params = _param_locs(tree, returns=returns, args_kwargs=args_kwargs)
+    for obj in srcs:
+        src,defn = _source_def(obj)
+        if '#' not in src: continue
+        params = _param_locs(defn, returns, args_kwargs)
         if not params: continue
-        start = tree.body[0].lineno
-        comments = {o.start[0]:_clean_comment(o.string) for o in _tokens(src) if o.type==COMMENT}
+        comments = _comments(src)
         for line,name in params.items():
-            if docs.get(name) is None: docs[name] = _get_comment(line, name, comments, params, start)
+            if docs.get(name) is None: docs[name] = _get_comment(line, comments, params, defn.lineno)
     return docs
 
 # %% #2e865627
@@ -215,26 +202,34 @@ def ann_parts(anno):
     t = None if args[0] is type(None) else args[0]
     return t, args[1:]
 
+def ann_doc(anno):
+    "The underlying type and first string in `Annotated` metadata, or `None` for a missing description."
+    t,meta = ann_parts(anno)
+    return t,first(o for o in meta if isinstance(o, str))
+
 # %% #1b4d817c
-def _merge_docs(dms, npdocs):
-    for nm,dm in dms.items():
-        if not dm.docment and (npdoc := npdocs['Returns'] if nm=='return' else npdocs['Parameters'].get(nm)):
-            dm.docment = '\n'.join(npdoc.desc)
-    return dms
+def _merge_docs(s, sig, comments, returns):
+    def description(name, anno):
+        if (doc := comments.get(name)) is not None: return doc
+        return ann_doc(anno)[1]
+    docs = AttrDict({k:description(k, p.annotation) for k,p in sig.parameters.items()})
+    if returns: docs['return'] = description('return', sig.return_annotation)
+    if all(docs.values()): return docs
+    npdocs = parse_docstring(s)
+    for k,doc in docs.items():
+        if not doc and (npdoc := npdocs['Returns'] if k=='return' else npdocs['Parameters'].get(k)):
+            docs[k] = '\n'.join(npdoc.desc)
+    return docs
 
 # %% #9b62ab20
-def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False):
-    "Get parameter and return documentation from comments, `Annotated` metadata, and NumPy docstrings"
+def docments(s, full=False, eval_str=False, returns=True, args_kwargs=False, *, display=False, sig=None):
+    "Get parameter and return documentation from comments, `Annotated` metadata, and NumPy docstrings. Pass a resolved `sig` to document its parameters."
     if isclass(s) and not is_dataclass(s) and s.__init__ is not object.__init__: s = s.__init__
-    try: sig = signature_ex(s, eval_str=eval_str)
+    try: sig = sig or signature_ex(s, eval_str=eval_str, display=display)
     except (ValueError, TypeError): return AttrDict()
-    docs = _merge_comments(_docment_srcs(s), returns=returns, args_kwargs=args_kwargs)
-    res = {k:_get_full(v, docs, eval_str=eval_str) for k,v in sig.parameters.items()}
-    if returns: res['return'] = AttrDict(docment=docs.get('return'), anno=sig.return_annotation, default=empty)
-    for dm in res.values():
-        if dm.docment is None: dm.docment = first(o for o in ann_parts(dm.anno)[1] if isinstance(o,str))
-    _merge_docs(res, parse_docstring(s))
-    return AttrDict(res if full else {k:v.docment for k,v in res.items()})
+    comments = _merge_comments(_docment_srcs(s), returns, args_kwargs)
+    docs = _merge_docs(s, sig, comments, returns)
+    return _get_full(sig, docs, eval_str) if full else docs
 
 # %% #40cdbeb2
 def sig_source(obj):
@@ -282,11 +277,11 @@ def _list2row(l:list): return '| '+' | '.join(_escape_markdown(_maybe_nm(o)) for
 # %% #44ac2e4f
 class _DocmentBase:
     def __init__(self, obj):
-        self.obj,self.dm = obj, docments(obj, full=True)
-        if 'self' in self.dm: del self.dm['self']
+        self.obj,self.dm = obj, docments(obj, full=True, display=True)
+        self.dm.pop('self', None)
     
     @property
-    def has_docment(self): return any(v.get('docment') for v in self.dm.values())
+    def has_docment(self): return any(v.docment for v in self.dm.values())
 
 # %% #f7c36bf3
 class DocmentTbl(_DocmentBase):
@@ -297,7 +292,7 @@ class DocmentTbl(_DocmentBase):
         super().__init__(obj)
         self.verbose,self.returns = verbose,False if isdataclass(obj) else returns
         self.params = L(k for k in self.dm if k!='return')
-        for d in self.dm.values(): d['docment'] = ifnone(d['docment'], inspect._empty)
+        for d in self.dm.values(): d.docment = ifnone(d.docment, empty)
 
     @property
     def _columns(self):
@@ -306,7 +301,7 @@ class DocmentTbl(_DocmentBase):
         return {k:v for k,v in candidates.items() if any(d[k] != empty for d in self.dm.values())}
 
     @property
-    def has_docment(self): return 'docment' in self._columns and bool(self.params)
+    def has_docment(self): return bool(self.params) and 'docment' in self._columns
 
     @property
     def has_return(self): return self.returns and any(v != empty for v in self.dm.get('return', {}).values())
@@ -353,20 +348,20 @@ class DocmentList(_DocmentBase):
 # %% #cfcc46bf
 def _fmt_sig(name, params, ret_str, maxline, prefix='def'):
     "Format function signature with params and docment comments"
-    lines,curr = [],[]
+    lines,line = [],''
     for fmt,doc in params:
         comment = ' # ' + '\n    # '.join(doc.splitlines()) if doc else ''
-        if curr and len(', '.join(curr))+len(fmt)+len(comment.split('\n',1)[0])>maxline:
-            lines.append(', '.join(curr) + ',')
-            curr = []
-        curr.append(fmt)
-        if doc:
-            lines.append(', '.join(curr) + ',' + comment)
-            curr = []
-    if curr: lines.append(', '.join(curr))
-    pstr = '\n    '.join(lines)
-    if not pstr: return f"{prefix} {name}({ret_str}"
-    return f"{prefix} {name}(\n    {pstr}\n{ret_str}"
+        if line and len(line)+len(fmt)+len(comment.partition('\n')[0])>maxline:
+            lines.append(line+',')
+            line = ''
+        line = f'{line}, {fmt}' if line else fmt
+        if comment:
+            lines.append(line+','+comment)
+            line = ''
+    if line: lines.append(line)
+    body = '\n    '.join(lines)
+    if body: body = f'\n    {body}\n'
+    return f"{prefix} {name}({body}{ret_str}"
 
 # %% #4550820f
 def _fmt_default(o):
@@ -378,37 +373,63 @@ def _type_str(anno):
     anno = ann_parts(anno)[0]
     return inspect.formatannotation(anno).removeprefix('typing.').strip("'")
 
+def _fmt_param(nm, p):
+    anno,default = p.get('anno',empty), p.get('default',empty)
+    anno = f':{_type_str(anno)}' if anno != empty else ''
+    default = f'={_fmt_default(default)}' if default != empty else ''
+    return nm + anno + default
+
+# %% #ea3c2442
+def format_params(
+    params, # signature(f).parameters or docments(f, full=True)
+    fmt=None, # Format (name, parameter) without any leading * or **
+    *, fmt_ann=inspect.formatannotation, # Annotation formatter for inspect parameters
+):
+    "Return (label, parameter) pairs in signature order, with None for the / and * separators."
+    res,prev = [],None
+    for name,p in params.items():
+        if name=='return': continue
+        kind = p.kind
+        if prev==Parameter.POSITIONAL_ONLY and kind!=prev: res.append(('/', None))
+        if kind==Parameter.KEYWORD_ONLY and prev not in (Parameter.VAR_POSITIONAL, kind): res.append(('*', None))
+        if fmt: label = fmt(name,p)
+        elif isinstance(p, Parameter):
+            label = name
+            if p.annotation is not empty: label += ': ' + fmt_ann(p.annotation)
+            if p.default is not empty: label += ('=' if p.annotation is empty else ' = ') + repr(p.default)
+        else: label = _fmt_param(name,p)
+        pre = '*' if kind==Parameter.VAR_POSITIONAL else '**' if kind==Parameter.VAR_KEYWORD else ''
+        res.append((pre + label, p))
+        prev = kind
+    if prev==Parameter.POSITIONAL_ONLY: res.append(('/', None))
+    return res
+
+def format_signature(
+    sig:inspect.Signature, # Resolved signature
+    *, compact=False, # Omit annotations and show each default as an ellipsis without calling repr
+    fmt_ann=inspect.formatannotation, # Format parameter and return annotations
+    params=None, # Show these parameters instead of all of them
+    extra=(), # Labels to append after the parameters
+):
+    "Return signature text and a mapping from parameter names to their displayed labels."
+    def brief(name,p): return name if p.default is empty else name+'=…'
+    ps = sig.parameters if params is None else {p.name:p for p in params}
+    parts = format_params(ps, brief if compact else None, fmt_ann=fmt_ann)
+    text = '(' + ', '.join([s for s,p in parts] + list(extra)) + ')'
+    if not compact and sig.return_annotation is not empty: text += ' -> ' + fmt_ann(sig.return_annotation)
+    return text, {p.name:s for s,p in parts if p is not None}
+
 # %% #4c78c84f
 class DocmentText(_DocmentBase):
     def __init__(self, obj, maxline=110, docstring=True):
         super().__init__(obj)
         self.maxline,self.docstring = maxline,docstring
 
-    def _fmt_param(self, nm, p):
-        anno,default,kind = p.get('anno',empty), p.get('default',empty), p.get('kind')
-        pre = '*' if kind==Parameter.VAR_POSITIONAL else '**' if kind==Parameter.VAR_KEYWORD else ''
-        anno = f':{_type_str(anno)}' if anno != empty else ''
-        default = f'={_fmt_default(default)}' if default != empty else ''
-        return pre + nm + anno + default
-
     def _repr_markdown_(self): return f"```python\n{self}\n```"
 
 # %% #ae2624ea
 @patch(as_prop=True)
-def params(self:DocmentText):
-    res,prev,star = [],None,False
-    for k,v in self.dm.items():
-        if k=='return': continue
-        kind = v.get('kind')
-        if prev==Parameter.POSITIONAL_ONLY and kind!=prev: res.append(('/', None))
-        if kind==Parameter.KEYWORD_ONLY and not star:
-            res.append(('*', None))
-            star = True
-        if kind==Parameter.VAR_POSITIONAL: star = True
-        res.append((self._fmt_param(k,v), v.get('docment','')))
-        prev = kind
-    if prev==Parameter.POSITIONAL_ONLY: res.append(('/', None))
-    return res
+def params(self:DocmentText): return [(s,p.docment if p is not None else None) for s,p in format_params(self.dm)]
 
 # %% #35564516
 def _clean_text_sig(obj):
@@ -429,21 +450,18 @@ _TPFLAGS_DISALLOW_INSTANTIATION = 1 << 7
 @patch
 def __str__(self:DocmentText):
     o = self.obj
-    doc = docstring(o)
-    docstr = f'\n    "{doc}"' if self.docstring and doc else ''
+    docstr = f'\n    "{doc}"' if self.docstring and (doc := docstring(o)) else ''
     if not callable(o):
         if inspect.isgetsetdescriptor(o) or inspect.ismemberdescriptor(o): return f"@property\ndef {o.__name__}(self):{docstr}"
         return f"{type(o).__name__} instance: {truncstr(repr(o), 80)}{docstr}"
     if isclass(o) and (o.__flags__ & _TPFLAGS_DISALLOW_INSTANTIATION):
         bases = ', '.join(b.__name__ for b in o.__bases__ if b is not object)
         return (f"class {o.__name__}({bases}):" if bases else f"class {o.__name__}:") + docstr
-    is_inst = _callable_instance(o)
-    async_ = inspect.iscoroutinefunction(o) or (is_inst and inspect.iscoroutinefunction(o.__call__))
-    prefix = 'async def' if async_ else 'def'
-    nm = f'{type(o).__name__}.__call__' if is_inst and not hasattr(o, '__name__') else get_name(o)
-    if (sig := _clean_text_sig(o)) and not self.params: sig_str = f"{prefix} {sig}"
-    else: sig_str = _fmt_sig(nm, self.params, self._ret_str, self.maxline, prefix=prefix)
-    return sig_str + docstr
+    prefix = 'async def' if is_async_callable(o) else 'def'
+    params = self.params
+    if not params and (sig := _clean_text_sig(o)): return f"{prefix} {sig}{docstr}"
+    nm = f'{type(o).__name__}.__call__' if _callable_instance(o) and not hasattr(o, '__name__') else get_name(o)
+    return _fmt_sig(nm, params, self._ret_str, self.maxline, prefix=prefix) + docstr
 
 DocmentText.__repr__ = DocmentText.__str__
 
@@ -467,40 +485,39 @@ def _docstring(sym, dm):
     return '\n\n'.join(s.strip() for s in res if s.strip())
 
 # %% #21ebcfcb
-def _unwrap_sym(sym):
-    if not hasattr(sym, '__signature__'): sym = getattr(sym, '__wrapped__', sym)
-    return (sym.fget or sym.fset or sym) if isinstance(sym, property) else sym
+def property_func(sym):
+    "The accessor of a property or cached property, or `None` for other objects."
+    if isinstance(sym, property): return sym.fget or sym.fset
+    if isinstance(sym, functools.cached_property): return sym.func
 
-def _fullname(o):
-    module,name = getattr(o, "__module__", None),qual_name(o)
-    return name if module is None or module in ('__main__','builtins') else module + '.' + name
+def doc_target(sym):
+    "Unwrap properties and decorators for documentation, respecting an explicit `__signature__`."
+    if not hasattr(sym, '__signature__'): sym = getattr(sym, '__wrapped__', sym)
+    return property_func(sym) or sym
 
 def can_render(sym):
     "Check if `sym` has a renderable signature"
-    sym = _unwrap_sym(sym)
-    try:
-        signature(sym, eval_str=True)
-        return True
-    except (ValueError, TypeError): return False
+    return display_signature(doc_target(sym)) is not None
 
 # %% #9de89cb6
 class ShowDocRenderer:
     def __init__(self, sym, name:str|None=None, title_level:int=3, maxline:int=110):
         "Show documentation for `sym`"
-        sym = _unwrap_sym(sym)
+        sym = doc_target(sym)
         store_attr()
-        self.nm = name or qual_name(sym)
+        nm = qual_name(sym)
+        module = getattr(sym, '__module__', None)
+        self.nm = name or nm
+        self.fn = nm if module in (None, '__main__', 'builtins') else f'{module}.{nm}'
         self.isfunc = inspect.isfunction(sym)
-        try: self.sig = signature(sym, eval_str=True)
-        except NameError: self.sig = signature(sym, eval_str=False)
-        except (ValueError,TypeError): self.sig = None
         try: self.dm = DocmentText(sym, maxline=maxline, docstring=False)
         except Exception as e:
             warnings.warn(f'docments unavailable for {self.nm}: {type(e).__name__}: {e}')
             self.dm = f'{self.nm}{self.sig or "(...)"}'
         self.docs = _docstring(sym, self.dm.dm if isinstance(self.dm, DocmentText) else {})
-        self.fn = _fullname(sym)
 
+    @functools.cached_property
+    def sig(self): return display_signature(self.sym)
     __repr__ = basic_repr()
 
 # %% #59797eb7
@@ -508,20 +525,24 @@ def split_first_para(
     s:str, # Docstring or Markdown text
 )->tuple[str, str]: # `(first_paragraph, rest)` with hard-wrapped prose lines in `first_paragraph` joined by spaces
     "Split `s` into its first paragraph (joining hard-wrapped plain-prose lines) and remaining lines"
-    blks = md_blocks(s or '')
-    i = next((i for i, b in enumerate(blks) if b.kind != 'blank'), None)
-    if i is None: return '', ''
-    b, rest = blks[i], [l for blk in blks[i+1:] for l in blk.lines]
-    if b.kind != 'para': return b.lines[0], '\n'.join(b.lines[1:] + rest)
+    lead,body,rest = _first_para(s)
+    return (lead or '') + body,rest
+
+def _first_para(s):
+    "Leading whitespace (None for non-prose), opening text and remaining lines."
+    blocks = iter(md_blocks(s or ''))
+    b = next((b for b in blocks if b.kind!='blank'), None)
+    if not b: return None,'',''
+    rest = [l for blk in blocks for l in blk.lines]
+    if b.kind!='para': return None,b.lines[0],'\n'.join(b.lines[1:] + rest)
     lead = b.lines[0][:len(b.lines[0]) - len(b.lines[0].lstrip())]
-    return lead + ' '.join(l.strip() for l in b.lines), '\n'.join(rest)
+    return lead,' '.join(l.strip() for l in b.lines),'\n'.join(rest)
 
 def _ital_first(s:str):
-    "Surround first paragraph with * for markdown italics, preserving leading spaces and unwrapping hard-wrapped prose"
-    b = first(b for b in md_blocks(s or '') if b.kind != 'blank')
-    if not b or b.kind != 'para': return s
-    p1, rest = split_first_para(s)
-    p1 = re.sub(r'^(\s*)(.*)$', r'\1*\2*', p1)
+    "Italicize the first paragraph unless the document opens with a non-prose block."
+    lead,body,rest = _first_para(s)
+    if lead is None: return s
+    p1 = f'{lead}*{body}*'
     return f'{p1}\n{rest}' if rest.strip() else p1
 
 # %% #c2aa24dd

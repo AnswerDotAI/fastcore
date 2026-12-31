@@ -2,11 +2,215 @@
 
 <!-- do not remove -->
 
+## 2.3.48
+
+### Breaking Changes
+
+- Simplify parallel execution, filesystem traversal and cache policies ([#1040](https://github.com/AnswerDotAI/fastcore/pull/1040)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.47
+
+### New Features
+
+- Switch edit journal diffs to standard unified diff format ([#1039](https://github.com/AnswerDotAI/fastcore/pull/1039)), thanks to [@jph00](https://github.com/jph00)
+- Infer Config types and defaults from create, and add Config.xdg ([#1038](https://github.com/AnswerDotAI/fastcore/pull/1038)), thanks to [@KeremTurgutlu](https://github.com/KeremTurgutlu)
+
+
+## 2.3.46
+
+### New Features
+
+- Show both sides of long replacements in terminal diffs ([#1037](https://github.com/AnswerDotAI/fastcore/pull/1037)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.45
+
+### New Features
+
+- Format signatures with parameter labels and read notebook directives from source ([#1036](https://github.com/AnswerDotAI/fastcore/pull/1036)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.44
+
+### Breaking Changes
+
+- Share notebook rendering and async dispatch, and simplify XML attribute quoting ([#1035](https://github.com/AnswerDotAI/fastcore/pull/1035)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.43
+
+### New Features
+
+- Share archive, project discovery and database helpers across libraries ([#1034](https://github.com/AnswerDotAI/fastcore/pull/1034)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.42
+
+### New Features
+
+- Expose complete docstring boundaries for Python source editing ([#1033](https://github.com/AnswerDotAI/fastcore/pull/1033)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.41
+
+### Breaking Changes
+
+- Retire deprecated exception helpers and simplify tool construction ([#1032](https://github.com/AnswerDotAI/fastcore/pull/1032)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.40
+
+### New Features
+
+- Add shared database helpers and exact socket reads ([#1031](https://github.com/AnswerDotAI/fastcore/pull/1031)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.39
+
+### New Features
+
+- Expose AST helpers for string expressions and unpacked assignment names ([#1030](https://github.com/AnswerDotAI/fastcore/pull/1030)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.38
+
+### Bug Fixes
+
+- Fix notebook insertion and preserve cells when a move fails ([#1029](https://github.com/AnswerDotAI/fastcore/pull/1029)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.37
+
+### New Features
+
+- Add http_media_type and fix notebook updates and archive extraction ([#1028](https://github.com/AnswerDotAI/fastcore/pull/1028)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.36
+
+### Bug Fixes
+
+- Fix archive replacement, notebook validation and Python 3.14 type rendering ([#1027](https://github.com/AnswerDotAI/fastcore/pull/1027)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.35
+
+### New Features
+
+- Add `display_signature` and Python 3.13/3.14 compatibility fixes for annotations, iscoroutinefunction, `copy_func`, and `num_cpus` ([#1026](https://github.com/AnswerDotAI/fastcore/issues/1026))
+
+
+## 2.3.34
+
+### New Features
+
+- Fix nested tool schemas and add notebook directive and cell ID helpers ([#1025](https://github.com/AnswerDotAI/fastcore/pull/1025)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.33
+
+### New Features
+
+- Reuse AttrDict in dict2obj, preserve SaveReturn value on re-iteration, remove CachedIter and `trim_wraps`, require start in `_get_comment` ([#1024](https://github.com/AnswerDotAI/fastcore/issues/1024))
+
+
+## 2.3.32
+
+### Bug Fixes
+
+- Fix CLI argument conversion, preserve Python module headers and improve text diffs ([#1022](https://github.com/AnswerDotAI/fastcore/pull/1022)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.31
+
+### New Features
+
+- Export `run_cli`, add `frontmatter_lines` and Found.`from_hits`, remove `asave_iter`, fix `set_py_var` span edits, and simplify HTTP errors ([#1021](https://github.com/AnswerDotAI/fastcore/issues/1021))
+
+
+## 2.3.30
+
+### Breaking Changes
+
+- Read API documentation from signatures and share notebook frontmatter discovery ([#1020](https://github.com/AnswerDotAI/fastcore/pull/1020)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.29
+
+### Breaking Changes
+
+- Simplify parallel execution and fix source edits ([#1019](https://github.com/AnswerDotAI/fastcore/pull/1019)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.28
+
+### New Features
+
+- Add Python source spans, span-based editing and configurable middle truncation ([#1018](https://github.com/AnswerDotAI/fastcore/pull/1018)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.27
+
+### New Features
+
+- Add async subprocess helpers, recognize ipycore shells, and skip async-magic patching on ipycore ([#1017](https://github.com/AnswerDotAI/fastcore/pull/1017)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.26
+
+### New Features
+
+- Add apply_out_msg output accumulator and ipycore run_cell support ([#1016](https://github.com/AnswerDotAI/fastcore/pull/1016)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.25
+
+### Bug Fixes
+
+- Don't skip notebook cells that define functions containing export calls ([#1015](https://github.com/AnswerDotAI/fastcore/pull/1015)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.24
+
+### New Features
+
+- Add `wait_port`/`can_connect` helpers, async `waitfor_async` support, and `private_mode`/`mkdir_private`/`atomic_save` perms options ([#1014](https://github.com/AnswerDotAI/fastcore/issues/1014))
+
+
+## 2.3.23
+
+### Bug Fixes
+
+- Preserve query and fragment on unix: URLs and accept them in urlvalid ([#1013](https://github.com/AnswerDotAI/fastcore/pull/1013)), thanks to [@jph00](https://github.com/jph00)
+
+
+## 2.3.22
+
+### New Features
+
+- Add WarmWorker in parallel and `format_params` in docments ([#1012](https://github.com/AnswerDotAI/fastcore/issues/1012))
+
+
+## 2.3.21
+
+### New Features
+
+- uds support ([#1010](https://github.com/AnswerDotAI/fastcore/issues/1010))
+
+
+## 2.3.20
+
+### New Features
+
+- Refactor `patch_to` and clean up code style across fastcore modules ([#1007](https://github.com/AnswerDotAI/fastcore/issues/1007))
+
+
 ## 2.3.19
 
 ### Bug Fixes
 
-- Fix patch_targets matching non-fastcore @patch decorators ([#1006](https://github.com/AnswerDotAI/fastcore/pull/1006)), thanks to [@jph00](https://github.com/jph00)
+- Fix `patch_targets` matching non-fastcore @patch decorators ([#1006](https://github.com/AnswerDotAI/fastcore/pull/1006)), thanks to [@jph00](https://github.com/jph00)
 
 
 ## 2.3.18

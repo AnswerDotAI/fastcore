@@ -1,8 +1,8 @@
 """Network, HTTP, and URL functions
 
-Every URL function here goes through `urlopen`. It quotes the URL, sends `url_default_headers`, and encodes `data`. On an HTTP error it raises the status-specific exception for the code, such as `HTTP404NotFoundError` or `HTTP503ServiceUnavailableError`. Each is a subclass of `HTTP4xxClientError` or `HTTP5xxServerError`. Its message includes the response body. The module also has TCP and Unix-socket clients and servers, and helpers that wait for a condition or a free port.
+Every URL function here goes through `urlopen`. It quotes the URL, sends `url_default_headers`, and encodes `data`. On an HTTP error it raises the status-specific exception for the code, such as `HTTP404NotFoundError` or `HTTP503ServiceUnavailableError`. Each is a subclass of `HTTP4xxClientError` or `HTTP5xxServerError`. Its message includes the response body. The module also has TCP and Unix-socket clients and servers, and helpers that wait for a condition, a ready socket, or a free port.
 
-URLs: `urlopen`/`urlread`/`urljson`/`urlsave`/`urlretrieve`; sockets: `start_server`/`start_client`; waiting: `waitfor`/`wait_port_free`.
+URLs: `urlopen`/`urlread`/`urljson`/`urlsave`/`urlretrieve`; sockets: `start_server`/`start_client`; waiting: `waitfor`/`wait_port`/`wait_port_free`.
 
 Docs: https://fastcore.fast.ai/net.md"""
 
@@ -10,9 +10,10 @@ Docs: https://fastcore.fast.ai/net.md"""
 
 # %% auto #0
 __all__ = ['url_default_headers', 'ExceptionsHTTP', 'urlquote', 'urlwrap', 'urlopener', 'HTTP4xxClientError',
-           'HTTP5xxServerError', 'urlopen', 'urlread', 'urljson', 'urlclean', 'urlretrieve', 'urldest', 'urlsave',
-           'urlvalid', 'start_server', 'start_client', 'tobytes', 'http_response', 'recv_once', 'waitfor',
-           'waitfor_async', 'is_port_free', 'free_port', 'wait_port_free', 'wait_port_free_async',
+           'HTTP5xxServerError', 'urlopen', 'urlread', 'urljson', 'http_media_type', 'urlclean', 'urlretrieve',
+           'urlname', 'urldest', 'urlsave', 'urlvalid', 'uds_url', 'split_uds_url', 'norm_uds_url', 'start_server',
+           'start_client', 'recv_exact', 'tobytes', 'http_response', 'recv_once', 'waitfor', 'is_port_free',
+           'free_port', 'wait_port_free', 'wait_port_free_async', 'can_connect', 'wait_port', 'wait_port_async',
            'HTTP400BadRequestError', 'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError', 'HTTP403ForbiddenError',
            'HTTP404NotFoundError', 'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError',
            'HTTP407ProxyAuthRequiredError', 'HTTP408RequestTimeoutError', 'HTTP409ConflictError', 'HTTP410GoneError',
@@ -30,12 +31,13 @@ __all__ = ['url_default_headers', 'ExceptionsHTTP', 'urlquote', 'urlwrap', 'urlo
 # %% #05c808e7
 from .utils import *
 from .parallel import *
+from .meta import delegates
 
 import json,urllib,contextlib,tempfile
 import socket,urllib.request,asyncio,time
 from urllib.request import Request
 from urllib.error import HTTPError,ContentTooShortError
-from urllib.parse import urlencode,urlparse,urlunparse
+from urllib.parse import urlencode,urlparse,urlunparse,urlsplit,urlunsplit,quote,unquote
 
 # %% #38262920
 url_default_headers = {  # chkstyle: ignore-node
@@ -94,34 +96,29 @@ class HTTP5xxServerError(HTTPError):
     pass
 
 # %% #e0470139
-_httperrors = ((400,'Bad Request'),(401,'Unauthorized'),(402,'Payment Required'),(403,'Forbidden'),(404,'Not Found'),  # chkstyle: ignore-node
-    (405,'Method Not Allowed'),(406,'Not Acceptable'),(407,'Proxy Auth Required'),(408,'Request Timeout'),
-    (409,'Conflict'),(410,'Gone'),(411,'Length Required'),(412,'Precondition Failed'),(413,'Payload Too Large'),
-    (414,'URI Too Long'),(415,'Unsupported Media Type'),(416,'Range Not Satisfiable'),(417,'Expectation Failed'),
-    (418,'Am A teapot'),(421,'Misdirected Request'),(422,'Unprocessable Entity'),(423,'Locked'),(424,'Failed Dependency'),
-    (425,'Too Early'),(426,'Upgrade Required'),(428,'Precondition Required'),(429,'Too Many Requests'),
-    (431,'Header Fields Too Large'),(451,'Legal Reasons'),(500,'Internal Server Error'),(501,'Not Implemented'),
-    (502,'Bad Gateway'),(503,'Service Unavailable'),(504,'Gateway Timeout'),(505,'HTTP Version Not Supported'),
-    (506,'Variant Also Negotiates'),(507,'Insufficient Storage'),(508,'Loop Detected'),(510,'Not Extended'),
-    (511,'Network Authentication Required'))
-
-for code,msg in _httperrors:
-    base = HTTP4xxClientError if code<500 else HTTP5xxServerError
-    nm = f'HTTP{code}{msg.replace(" ","").removesuffix("Error")}Error'
-    def _init(self, url, hdrs, fp, msg=msg, code=code, base=base): base.__init__(self, url, code, msg, hdrs, fp)
-    cls = type(nm, (base,), {'__init__':_init})
-    globals()[nm] = ExceptionsHTTP[code] = cls
+_http_families = {4:HTTP4xxClientError, 5:HTTP5xxServerError}
 
 # %% #21fa32a4
-_all_ = ['HTTP400BadRequestError', 'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError', 'HTTP403ForbiddenError', 'HTTP404NotFoundError', 'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError', 'HTTP407ProxyAuthRequiredError', 'HTTP408RequestTimeoutError', 'HTTP409ConflictError', 'HTTP410GoneError', 'HTTP411LengthRequiredError', 'HTTP412PreconditionFailedError', 'HTTP413PayloadTooLargeError', 'HTTP414URITooLongError', 'HTTP415UnsupportedMediaTypeError', 'HTTP416RangeNotSatisfiableError', 'HTTP417ExpectationFailedError', 'HTTP418AmAteapotError', 'HTTP421MisdirectedRequestError', 'HTTP422UnprocessableEntityError', 'HTTP423LockedError', 'HTTP424FailedDependencyError', 'HTTP425TooEarlyError', 'HTTP426UpgradeRequiredError', 'HTTP428PreconditionRequiredError', 'HTTP429TooManyRequestsError', 'HTTP431HeaderFieldsTooLargeError', 'HTTP451LegalReasonsError', 'HTTP500InternalServerError', 'HTTP501NotImplementedError', 'HTTP502BadGatewayError', 'HTTP503ServiceUnavailableError', 'HTTP504GatewayTimeoutError', 'HTTP505HTTPVersionNotSupportedError', 'HTTP506VariantAlsoNegotiatesError', 'HTTP507InsufficientStorageError', 'HTTP508LoopDetectedError', 'HTTP510NotExtendedError', 'HTTP511NetworkAuthenticationRequiredError']
+_all_ = ['HTTP400BadRequestError', 'HTTP401UnauthorizedError', 'HTTP402PaymentRequiredError', 'HTTP403ForbiddenError',
+         'HTTP404NotFoundError', 'HTTP405MethodNotAllowedError', 'HTTP406NotAcceptableError', 'HTTP407ProxyAuthRequiredError',
+         'HTTP408RequestTimeoutError', 'HTTP409ConflictError', 'HTTP410GoneError', 'HTTP411LengthRequiredError',
+         'HTTP412PreconditionFailedError', 'HTTP413PayloadTooLargeError', 'HTTP414URITooLongError', 'HTTP415UnsupportedMediaTypeError',
+         'HTTP416RangeNotSatisfiableError', 'HTTP417ExpectationFailedError', 'HTTP418AmAteapotError', 'HTTP421MisdirectedRequestError',
+         'HTTP422UnprocessableEntityError', 'HTTP423LockedError', 'HTTP424FailedDependencyError', 'HTTP425TooEarlyError',
+         'HTTP426UpgradeRequiredError', 'HTTP428PreconditionRequiredError', 'HTTP429TooManyRequestsError', 'HTTP431HeaderFieldsTooLargeError',
+         'HTTP451LegalReasonsError', 'HTTP500InternalServerError', 'HTTP501NotImplementedError', 'HTTP502BadGatewayError',
+         'HTTP503ServiceUnavailableError', 'HTTP504GatewayTimeoutError', 'HTTP505HTTPVersionNotSupportedError', 'HTTP506VariantAlsoNegotiatesError',
+         'HTTP507InsufficientStorageError', 'HTTP508LoopDetectedError', 'HTTP510NotExtendedError', 'HTTP511NetworkAuthenticationRequiredError']
+for nm in _all_:
+    code = int(nm[4:7])
+    globals()[nm] = ExceptionsHTTP[code] = type(nm, (_http_families[code//100],), {})
 __pyskill_sigs__ = False
 
 # %% #0d72881c
 def _http_exc(e):
     "The status-specific exception for `HTTPError` `e`, or `e` itself outside 4xx and 5xx"
-    if e.code in ExceptionsHTTP: return ExceptionsHTTP[e.code](e.url, e.hdrs, e.fp, msg=e.msg)
-    if 400 <= e.code < 600: return (HTTP4xxClientError if e.code<500 else HTTP5xxServerError)(e.url, e.code, e.msg, e.hdrs, e.fp)
-    return e
+    cls = ExceptionsHTTP.get(e.code) or _http_families.get(e.code//100)
+    return cls(e.url, e.code, e.msg, e.hdrs, e.fp) if cls else e
 
 def urlopen(url, data=None, headers=None, timeout=None, **kwargs):
     "Like `urllib.request.urlopen`, but first `urlwrap` the `url`, and encode `data`"
@@ -135,19 +132,26 @@ def urlopen(url, data=None, headers=None, timeout=None, **kwargs):
         raise _http_exc(e) from None
 
 # %% #fa6a4dfe
-def urlread(url, data=None, headers=None, decode=True, return_json=False, return_headers=False, timeout=None, **kwargs):
+@delegates(urlopen, keep=True)
+def urlread(url, decode=True, return_json=False, return_headers=False, **kwargs):
     "Retrieve `url`, using `data` dict or `kwargs` to `POST` if present"
-    with urlopen(url, data=data, headers=headers, timeout=timeout, **kwargs) as u: res,hdrs = u.read(),u.headers
+    with urlopen(url, **kwargs) as u: res,hdrs = u.read(),u.headers
 
     if decode: res = res.decode()
     if return_json: res = loads(res)
     return (res,dict(hdrs)) if return_headers else res
 
 # %% #e066986d
-def urljson(url, data=None, headers=None, timeout=None):
+@delegates(urlopen)
+def urljson(url, **kwargs):
     "Retrieve `url` and decode json"
-    res = urlread(url, data=data, headers=headers, timeout=timeout)
+    res = urlread(url, **kwargs)
     return json.loads(res) if res else {}
+
+# %% #43230282
+def http_media_type(response):
+    "Lowercase Content-Type without parameters, or an empty string when absent."
+    return (response.headers.get('content-type') or '').partition(';')[0].strip().lower()
 
 # %% #3e3afd8c
 def urlclean(url):
@@ -155,9 +159,10 @@ def urlclean(url):
     return urlunparse(urlparse(str(url))[:3]+('','',''))
 
 # %% #0a5565b3
-def urlretrieve(url, filename=None, reporthook=None, data=None, headers=None, timeout=None):
+@delegates(urlopen)
+def urlretrieve(url, filename=None, reporthook=None, **kwargs):
     "Same as `urllib.request.urlretrieve` but also works with `Request` objects"
-    with contextlib.closing(urlopen(url, data, headers=headers, timeout=timeout)) as fp:
+    with contextlib.closing(urlopen(url, **kwargs)) as fp:
         headers = fp.info()
         tfp = open(filename, 'wb') if filename else tempfile.NamedTemporaryFile(delete=False)
         filename = filename or tfp.name
@@ -174,29 +179,56 @@ def urlretrieve(url, filename=None, reporthook=None, data=None, headers=None, ti
     return filename,headers
 
 # %% #78319769
+def urlname(url):
+    "Filename from the URL path, without parameters, query or fragment."
+    return Path(urlclean(url)).name
+
 def urldest(url, dest=None):
-    name = urlclean(Path(url).name)
-    if dest is None: dest = name
-    dest = Path(dest)
-    return dest/name if dest.is_dir() else dest
+    dest = Path(urlname(url) if dest is None else dest)
+    return dest/urlname(url) if dest.is_dir() else dest
 
 # %% #996a44ea
-def urlsave(url, dest=None, reporthook=None, headers=None, timeout=None):
+@delegates(urlretrieve, but=['filename', 'data'])
+def urlsave(url, dest=None, **kwargs):
     "Retrieve `url` and save based on its name"
     dest = urldest(url, dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    nm,msg = urlretrieve(url, dest, reporthook, headers=headers, timeout=timeout)
+    nm,msg = urlretrieve(url, dest, **kwargs)
     return nm
 
 # %% #1e60598f
 def urlvalid(x):
     "Test if `x` is a valid URL"
-    return all (getattrs(urlparse(str(x)), 'scheme', 'netloc'))
+    u = urlparse(str(x))
+    return bool(u.scheme and (u.netloc or (u.scheme == 'unix' and u.path.rstrip('/'))))
+
+# %% #bdfc3574
+def uds_url(path, scheme='http+unix'):
+    "Encode Unix socket `path` as a `{scheme}://` base URL"
+    return f"{scheme}://{quote(str(path), safe='')}"
+
+def split_uds_url(url):
+    "Split an `http+unix://`, `ws+unix://`, or `unix:` URL into `(localhost_url, socket_path)`, or `(url, None)`"
+    u = urlsplit(str(url))
+    if not (u.scheme == 'unix' or u.scheme.endswith('+unix')): return url, None
+    sock = unquote(u.netloc + u.path).rstrip('/') if u.scheme == 'unix' else unquote(u.netloc)
+    if not sock: raise ValueError(f"Missing socket path in {url!r}")
+    scheme = 'http' if u.scheme == 'unix' else u.scheme[:-5]
+    path = '/' if u.scheme == 'unix' else (u.path or '/')
+    return urlunsplit((scheme, 'localhost', path, u.query, u.fragment)), sock
+
+def norm_uds_url(url, scheme='http+unix'):
+    "Normalize `unix:`, `http+unix://`, and `ws+unix://` URLs; return other URLs unchanged"
+    u = urlsplit(str(url))
+    if not (u.scheme == 'unix' or u.scheme.endswith('+unix')): return url
+    _, sock = split_uds_url(url)
+    s, p = (scheme, '') if u.scheme == 'unix' else (u.scheme, u.path)
+    return urlunsplit((s, quote(sock, safe=''), p, u.query, u.fragment))
 
 # %% #f5a6de68
 def _socket_det(port,host,dgram):
     if isinstance(port,int): family,addr = socket.AF_INET,(host or socket.gethostname(),port)
-    else: family,addr = socket.AF_UNIX,port
+    else: family,addr = socket.AF_UNIX,os.fspath(port)
     return family,addr,(socket.SOCK_STREAM,socket.SOCK_DGRAM)[dgram]
 
 # %% #c49c53ed
@@ -204,13 +236,15 @@ def start_server(port, host=None, dgram=False, reuse_addr=True, n_queue=None):
     "Create a `socket` server on `port`, with optional `host`, of type `dgram`"
     listen_args = [n_queue] if n_queue else []
     family,addr,typ = _socket_det(port,host,dgram)
-    if family==socket.AF_UNIX:
-        if os.path.exists(addr): os.unlink(addr)
-        assert not os.path.exists(addr), f"{addr} in use"
+    if reuse_addr and family==socket.AF_UNIX and os.path.exists(addr): os.unlink(addr)
     s = socket.socket(family, typ)
-    if reuse_addr and family==socket.AF_INET: s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s.bind(addr)
-    s.listen(*listen_args)
+    try:
+        if reuse_addr and family==socket.AF_INET: s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(addr)
+        if typ==socket.SOCK_STREAM: s.listen(*listen_args)
+    except BaseException:
+        s.close()
+        raise
     return s
 
 # %% #cbe4d49e
@@ -218,8 +252,22 @@ def start_client(port, host=None, dgram=False):
     "Create a `socket` client on `port`, with optional `host`, of type `dgram`"
     family,addr,typ = _socket_det(port,host,dgram)
     s = socket.socket(family, typ)
-    s.connect(addr)
+    try: s.connect(addr)
+    except BaseException:
+        s.close()
+        raise
     return s
+
+# %% #52f3cd73
+def recv_exact(sock, n):
+    "Read exactly `n` bytes from a stream socket or raise `ConnectionError` on premature EOF."
+    parts = []
+    while n:
+        chunk = sock.recv(n)
+        if not chunk: raise ConnectionError('peer closed before sending all bytes')
+        parts.append(chunk)
+        n -= len(chunk)
+    return b''.join(parts)
 
 # %% #0b3e0c77
 def tobytes(s:str)->bytes:
@@ -247,19 +295,13 @@ def recv_once(host:str='localhost', port:int=8000):
     return _serve()
 
 # %% #8896fe36
-def _waitfor(f, timeout, msg):
-    end = time.time()+timeout
-    while not f():
-        if time.time()>end: raise TimeoutError(msg or f"Timeout after {timeout}s")
-        yield 0.1
-
-def waitfor(f, timeout=20, msg=None):
-    "Call `f` every 0.1s until it returns truthy, raising `TimeoutError` with `msg` after `timeout` secs"
-    for d in _waitfor(f, timeout, msg): time.sleep(d)
-
-async def waitfor_async(f, timeout=20, msg=None):
-    "Async version of `waitfor`"
-    for d in _waitfor(f, timeout, msg): await asyncio.sleep(d)
+def waitfor(f, timeout=20, msg=None, delay=0.1):
+    "Call `f` every `delay` seconds. Return its first truthy result or raise `TimeoutError` with `msg` after `timeout` seconds."
+    end = time.monotonic()+timeout
+    while not (res := f()):
+        if time.monotonic()>end: raise TimeoutError(msg or f"Timeout after {timeout}s")
+        time.sleep(min(delay, max(end-time.monotonic(), 0)))
+    return res
 
 # %% #38a94895
 def is_port_free(port, host='localhost'):
@@ -287,4 +329,57 @@ def wait_port_free(port, host='localhost', max_wait=20):
 
 async def wait_port_free_async(port, host='localhost', max_wait=20):
     "Async wait for `port` to be free on `host`"
-    await waitfor_async(partial(is_port_free, port, host), max_wait, f"Port {host}:{port} not free after {max_wait}s")
+    await wait_until(partial(is_port_free, port, host), f"port {host}:{port} to be free", timeout=max_wait, sleep=0.1)
+
+# %% #b9fd7b3f
+def can_connect(
+    port:int|str|Path, # TCP port number or Unix domain socket path
+    host:str='localhost', # Hostname for TCP ports (ignored for Unix sockets)
+    timeout:float=1.0, # Connection timeout in seconds
+) -> bool:
+    "Can a stream connection be opened to `port` on `host` (or Unix socket `port`)?"
+    try:
+        if isinstance(port, int):
+            with socket.create_connection((host or socket.gethostname(), port), timeout=timeout): return True
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(timeout)
+            s.connect(os.fspath(port))
+        return True
+    except OSError: return False
+
+async def _can_connect_async(port, host, timeout):
+    coro = asyncio.open_connection(host or socket.gethostname(), port) if isinstance(port, int) else asyncio.open_unix_connection(os.fspath(port))
+    try: _,w = await asyncio.wait_for(coro, timeout=timeout)
+    except (OSError, TimeoutError): return False
+    w.close()
+    with contextlib.suppress(OSError): await w.wait_closed()
+    return True
+
+# %% #ea718e17
+def _port_wait(
+    port:int|str|Path, # TCP port number or Unix domain socket path
+    fn,
+    host:str='localhost', # Hostname for TCP ports (ignored for Unix sockets)
+    max_wait:float=20, # Maximum seconds to wait before raising `TimeoutError`
+    proc=None, # Optional `subprocess.Popen` or `asyncio.subprocess.Process` to fail fast if it exits
+):
+    end = time.monotonic() + max_wait
+    lbl = f"Port {host}:{port}" if isinstance(port, int) else f"Socket {port}"
+    def _ready():
+        if proc is not None:
+            rc = proc.poll() if hasattr(proc, 'poll') else proc.returncode
+            if rc is not None: raise RuntimeError(f"Process exited early with status {rc}")
+        return fn(port, host, max(min(end-time.monotonic(), 1.0), 0.001))
+    return _ready, f"{lbl} not ready after {max_wait}s", max_wait
+
+@delegates(_port_wait, but=['fn'])
+def wait_port(port:int|str|Path, **kwargs):
+    "Wait for `port` on `host` (or Unix socket `port`) to accept connections"
+    f,msg,max_wait = _port_wait(port, can_connect, **kwargs)
+    waitfor(f, max_wait, msg, delay=0.05)
+
+@delegates(_port_wait, but=['fn'])
+async def wait_port_async(port:int|str|Path, **kwargs):
+    "Async wait for `port` on `host` (or Unix socket `port`) to accept connections"
+    f,msg,max_wait = _port_wait(port, _can_connect_async, **kwargs)
+    await wait_until(f, msg, timeout=max_wait, sleep=0.05)

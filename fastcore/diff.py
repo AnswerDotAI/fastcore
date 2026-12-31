@@ -1,34 +1,46 @@
 """Line and word differences between plain-text sources.
 
-`diff_lines` pairs similar changed lines and identifies the words removed or inserted. Renderers can consume the same structured spans for terminal output or HTML. `source_diff` returns an ordinary unified diff with missing-final-newline markers.
+`diff_lines` pairs similar changed lines and identifies the words removed or inserted. `render_source_diff` formats terminal output, using paired excerpts for long changes. `source_diff` returns an ordinary unified diff with missing-final-newline markers.
 """
 # - order: 3d
 # - title: Text diffs
 
 from difflib import unified_diff, SequenceMatcher
-from itertools import islice
+from os.path import commonprefix
+from pathlib import Path
 import re
+from .ansi import strip_ansi
+from .basics import humanize
+from .xtras import truncstr
 
-__all__ = ['MIN_RATIO', 'diff_lines', 'source_diff']
+__all__ = ['MIN_RATIO', 'diff_lines', 'source_diff', 'MAXLEN', 'truncate', 'render_line', 'render_source_diff', 'render_file_diff']
 
 _MAX_TOKENS = 1000
-_tok_re = re.compile(r'\w+|\s+|[^\w\s]')
+_tok_re = re.compile(r'(?P<word>\w+)|\s+|[^\w\s]')
 
 
-def _source_lines(old, new, context, final_newline):
+def _source_lines(old, new, context, final_newline, names=None):
     def lines(s): return s.splitlines(keepends=True) if final_newline else [l+'\n' for l in s.splitlines()]
     a,b = lines(old),lines(new)
-    return list(unified_diff(a, b, n=max(len(a), len(b)) if context is None else context))
+    diff = list(unified_diff(a, b, *(names or ()), n=max(len(a), len(b)) if context is None else context))
+    return diff if names else diff[2:]
+
+
+def _tokens(line):
+    parts,words = [],[]
+    for m in _tok_re.finditer(line.removesuffix('\n')):
+        if len(parts)==_MAX_TOKENS: return
+        parts.append(m[0])
+        if word := m['word']: words.append(word)
+    return parts,words
 
 
 def _word_diff(a, b, min_ratio):
-    if a==b: return None
+    if a==b or not (left := _tokens(a)) or not (right := _tokens(b)): return
+    (ta,wa),(tb,wb) = left,right
+    if SequenceMatcher(None, wa, wb).ratio()<min_ratio: return
     a_nl,b_nl = a.endswith('\n'),b.endswith('\n')
-    a,b = a.removesuffix('\n'),b.removesuffix('\n')
-    ta,tb = ([m.group() for m in islice(_tok_re.finditer(s), _MAX_TOKENS+1)] for s in (a,b))
-    if len(ta)>_MAX_TOKENS or len(tb)>_MAX_TOKENS: return None
-    if SequenceMatcher(None, re.findall(r'\w+', a), re.findall(r'\w+', b)).ratio()<min_ratio: return None
-    ops = SequenceMatcher(None, ta, tb).get_opcodes()
+    ops = SequenceMatcher(str.isspace, ta, tb).get_opcodes()
     def width(op): return max(sum(map(len, ta[op[1]:op[2]])), sum(map(len, tb[op[3]:op[4]])))
     res = []
     a0 = b0 = 0
@@ -37,9 +49,10 @@ def _word_diff(a, b, min_ratio):
         if b0<j: res.append(('+', ''.join(tb[b0:j])))
     for i,(tag,i1,i2,j1,j2) in enumerate(ops):
         if tag!='equal': continue
-        if 0<i<len(ops)-1 and (all(t.isspace() for t in ta[i1:i2]) or width(ops[i])<min(width(ops[i-1]),width(ops[i+1]))): continue
+        same = ''.join(ta[i1:i2])
+        if 0<i<len(ops)-1 and (same.isspace() or len(same)<min(width(ops[i-1]),width(ops[i+1]))): continue
         changes(i1,j1)
-        res.append((' ', ''.join(ta[i1:i2])))
+        res.append((' ', same))
         a0,b0 = i2,j2
     changes(len(ta),len(tb))
     if a_nl!=b_nl: res.append(('-' if a_nl else '+', '\n'))
@@ -49,11 +62,11 @@ def _word_diff(a, b, min_ratio):
 def _line_row(line): return line[0], [(' ', line[1:].removesuffix('\n'))]
 
 
-def _refine(lines, min_ratio):
+def _refine(lines, row, pair):
     i = 0
     while i<len(lines):
         if not lines[i].startswith('-'):
-            yield _line_row(lines[i])
+            yield row(lines[i])
             i += 1
             continue
         j = i
@@ -63,12 +76,12 @@ def _refine(lines, min_ratio):
         olds,news = lines[i:j],lines[j:k]
         start = 0
         for p,(o,n) in enumerate(zip(olds,news)):
-            w = _word_diff(o[1:], n[1:], min_ratio)
-            if not w: continue
-            for line in olds[start:p]+news[start:p]: yield _line_row(line)
-            yield '!',w
+            change = pair(o[1:], n[1:])
+            if change is None: continue
+            yield from map(row, olds[start:p]+news[start:p])
+            yield change
             start = p+1
-        for line in olds[start:]+news[start:]: yield _line_row(line)
+        yield from map(row, olds[start:]+news[start:])
         i = k
 
 
@@ -124,7 +137,9 @@ def diff_lines(
     ```
     """
     lines = _source_lines(old, new, context, final_newline)
-    rows = list(_refine(lines[2:], min_ratio))
+    def pair(a,b):
+        if spans := _word_diff(a,b,min_ratio): return '!',spans
+    rows = list(_refine(lines, _line_row, pair))
     if final_newline and old.endswith('\n')!=new.endswith('\n'):
         tag = '-' if old.endswith('\n') else '+'
         for kind,spans in reversed(rows):
@@ -140,7 +155,8 @@ def source_diff(
     old_source, # Original source string
     new_source, # New source string
     context=3, # Unchanged lines shown either side of a change
-    final_newline=True # Distinguish a missing final newline (unnecessary for notebook cells)?
+    final_newline=True, # Distinguish a missing final newline (unnecessary for notebook cells)?
+    names=('', ''), # File labels (old, new); None omits both file headers
 ):
     r"""Unified source diff, including missing-final-newline markers.
 
@@ -152,5 +168,71 @@ def source_diff(
     assert source_diff('hello\n', 'hello', final_newline=False) == ''
     ```
     """
-    lines = _source_lines(old_source, new_source, context, final_newline)
+    lines = _source_lines(old_source, new_source, context, final_newline, names)
     return '\n'.join(l.removesuffix('\n') + ('' if l.endswith('\n') else '\n\\ No newline at end of file') for l in lines)
+
+
+"## Terminal output"
+
+MAXLEN = 180 # Most visible characters per displayed line; 0 means unlimited
+_dcolors = {'## …':'\x1b[34m', '# ':'\x1b[1;7m', '#':'\x1b[1m', '-':'\x1b[31m', '+':'\x1b[32m', '@':'\x1b[36m'}
+_wcolors = {' ':'{}', '-':'\x1b[31;9m{}\x1b[0m', '+':'\x1b[32m{}\x1b[0m'}
+_wmarks = {' ':'{}', '-':'[-{}-]', '+':'{{+{}+}}'}
+
+
+def truncate(s, maxlen):
+    "Cut `s` to `maxlen`, marking the number of omitted characters; 0 means unlimited."
+    return truncstr(s, maxlen or None, suf=lambda n: f'…[{humanize(n)}]')
+
+
+def render_line(
+    line, # A display line, including its diff or heading marker
+    maxlen=MAXLEN, # Maximum visible length; 0 means unlimited
+    color=False # Add ANSI colors?
+):
+    "Truncate and optionally color a line by its leading display marker."
+    line = truncate(line, maxlen)
+    c = next((v for k,v in _dcolors.items() if line.startswith(k)), '') if color else ''
+    return f'{c}{line}\x1b[0m' if c else line
+
+
+def render_source_diff(
+    old_source, # Original source string
+    new_source, # New source string
+    maxlen=MAXLEN, # Maximum visible length; 0 means unlimited
+    color=False, # Add ANSI colors instead of [-removed-]/{+added+} markers?
+    context=3, # Unchanged lines shown either side of a change
+    final_newline=True # Distinguish a missing final newline (unnecessary for notebook cells)?
+):
+    "Render short replacements inline and long ones on two lines starting just before the first difference."
+    lines = _source_lines(old_source, new_source, context, final_newline)
+    if not lines: return ''
+    marks = _wcolors if color else _wmarks
+    def row(s): return render_line(s.removesuffix('\n'), maxlen, color)
+    def pair(a,b):
+        if maxlen and max(len(a.removesuffix('\n')), len(b.removesuffix('\n'))) >= maxlen:
+            cut = len(commonprefix((a,b))) - min(20, maxlen//4)
+            if cut>0: return row(f'-…[{cut}]{a[cut:]}')+'\n'+row(f'+…[{cut}]{b[cut:]}')
+        elif spans := _word_diff(a,b,MIN_RATIO):
+            line = '!' + ''.join(marks[k].format(t) for k,t in spans if t!='\n')
+            if not maxlen or len(strip_ansi(line) if color else line)<=maxlen: return line
+    res = list(_refine(lines, row, pair))
+    if final_newline:
+        for name,text in (('old',old_source), ('new',new_source)):
+            if text and not text.endswith('\n'): res.append(render_line(fr'\ No newline at end of {name} file', maxlen, color))
+    return '\n'.join(res)
+
+
+def render_file_diff(
+    old_file, # Path to original file (or `/dev/null`)
+    new_file, # Path to new file (or `/dev/null`)
+    maxlen=MAXLEN, # Maximum visible length; 0 means unlimited
+    color=False, # Add ANSI colors instead of [-removed-]/{+added+} markers?
+    context=3 # Unchanged lines shown either side of a change
+):
+    "Render diff between two files, skipping identical content and reporting binary files."
+    old,new = Path(old_file).read_bytes(),Path(new_file).read_bytes()
+    if old==new: return ''
+    if b'\0' in old or b'\0' in new: return 'Binary files differ'
+    try: return render_source_diff(old.decode('utf-8'), new.decode('utf-8'), maxlen=maxlen, color=color, context=context)
+    except UnicodeDecodeError: return 'Binary files differ'

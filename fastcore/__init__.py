@@ -9,7 +9,7 @@ Here are some tips on using fastcore:
 - Add methods to existing classes, including built-ins, with the `@patch` decorator instead of subclassing.
 - In `__init__` methods, call `store_attr()` to set multiple attributes at once instead of assigning each one.
 - Apply the `delegates` decorator to show a function's real parameters in place of `**kwargs`, for IDEs and generated documentation.
-- Use fastcore's versions of `ThreadPoolExecutor` and `ProcessPoolExecutor` for simpler concurrent processing.
+- Use `parallel` to apply a function to many items in a process or thread pool. For individual futures, use `concurrent.futures`.
 - Prefer fastcore's test functions, such as `test_eq`, `test_ne` and `test_close`, for assertions that read clearly and give informative failures.
 - fastcore extends `pathlib.Path` with methods such as `ls()` and `read_json()`.
 - Convert between dictionaries and objects with attribute access using `dict2obj` and `obj2dict`.
@@ -33,8 +33,3 @@ test_eq(x.unique(), [1,2,3,4,5])
 
 - [Quick tour](https://fastcore.fast.ai/tour.md): A quick tour of a few highlights from fastcore.
 - [fastcore: an underrated Python library](https://gist.githubusercontent.com/hamelsmu/ea9e0519d9a94a4203bcc36043eb01c5/raw/6c0c96a2823d67aecc103206d6ab21c05dcd520a/fastcore:_an_underrated_python_library.md): A tour of some of the features of fastcore."""
-
-__version__ = "2.3.20"
-
-
-

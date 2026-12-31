@@ -14,17 +14,18 @@ Docs: https://fastcore.fast.ai/nbio.md"""
 __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace', 'cell_replace_lines', 'cell_del_lines',
            'cell_ast_replace', 'CellEdit', 'IMG_MIMES', 'MAXLEN', 'jupyter_json_default', 'nb_lang', 'NbCell',
            'dict2nb', 'read_nb', 'mk_cell', 'new_nb', 'cell_frontmatter', 'md_frontmatter', 'nb_frontmatter',
-           'first_code_ln', 'dir_tag', 'nb2dict', 'nb2str', 'record_nb_edit', 'write_nb', 'find_id', 'view_cell',
-           'cell_edit', 'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell', 'repair_nb', 'preferred_out',
+           'frontmatter_cells', 'first_code_ln', 'dir_tag', 'partition_directives', 'directives', 'cells2dict',
+           'nb2dict', 'nb2str', 'record_nb_edit', 'write_nb', 'find_id', 'Notebook', 'view_cell', 'cell_edit',
+           'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell', 'repair_nb', 'repair_cell_ids', 'preferred_out',
            'join_out', 'mk_stream', 'mk_error', 'mk_result', 'mk_display', 'concat_streams', 'preferred_msg_out',
-           'render_output', 'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'Notebook',
-           'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge',
-           'update_cell', 'is_export_call', 'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out',
-           'msgs2outs']
+           'render_output', 'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'insert_idx',
+           'move_items', 'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells',
+           'deep_merge', 'update_cell', 'is_export_call', 'fm_default_eval', 'does_cell_eval', 'select_cells',
+           'run_cell', 'msg2out', 'apply_out_msg', 'msgs2outs']
 
 # %% #954ca1aa
 from .basics import *
-from .xtras import frontmatter,rtoken_hex,clean_cli_output,take_lines,str_diff,truncstr
+from .xtras import dict2obj,obj2dict,frontmatter,frontmatter_lines,rtoken_hex,clean_cli_output,str_diff,truncstr
 from .imports import *
 from .ansi import ansi2html
 from .meta import delegates,splice_sig
@@ -51,18 +52,16 @@ def jupyter_json_default(obj):
     if isinstance(obj, numbers.Real): return float(obj)
     raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
-# %% #9d2e7add
-def _read_json(self, encoding=None, errors=None): return loads(Path(self).read_text(encoding=encoding, errors=errors))
-
 # %% #f1abbd30
 _non_text_split_mimes = {'application/javascript', 'image/svg+xml'}
 
 def _is_json_mime(mime): return mime=='application/json' or (mime.startswith('application/') and mime.endswith('+json'))
+def _is_lines(x): return isinstance(x,list) and all(isinstance(o,str) for o in x)
 
 def _rejoin_mime(data):
     "Join list-of-lines values in mimebundle `data` in place, like nbformat's `rejoin_lines`"
     for k,v in data.items():
-        if not _is_json_mime(k) and isinstance(v,list) and all(isinstance(o,str) for o in v): data[k] = ''.join(v)
+        if not _is_json_mime(k) and _is_lines(v): data[k] = ''.join(v)
 
 def _rejoin_cell(c):
     "Join list-of-lines text in `c`'s attachments and outputs in place (`source` is handled by `set_source`)"
@@ -89,7 +88,7 @@ class NbCell(AttrDict):
         super().__init__(cell)
         self.idx_ = idx
         self.lang_ = nested_attr(self, 'metadata.language', lang)
-        if 'id' not in self: self.id = rtoken_hex(4)
+        if 'id' not in self: self.id = self.generated_id_ = rtoken_hex(4)
         if 'source' in self: self.set_source(self.source)
         _rejoin_cell(self)
 
@@ -111,16 +110,11 @@ def __setitem__(self:NbCell, k, v):
         for c in ('_parsed_','_directives_','_meta_names_'): self.pop(c, None)
 
 # %% #6c742618
-def _dict2obj(d, list_func=list, dict_func=AttrDict):
-    "Convert (possibly nested) dicts (or lists of dicts) to `AttrDict`"
-    if isinstance(d, list): return list(map(_dict2obj, d))
-    if not isinstance(d, dict): return d
-    return dict_func(**{k:_dict2obj(v) for k,v in d.items()})
-
 def dict2nb(js=None, **kwargs):
     "Convert dict `js` to an `AttrDict`"
-    nb = _dict2obj(js or kwargs)
-    nb.cells = [NbCell(i, o, nb_lang(nb)) for i,o in enumerate(nb.cells)]
+    nb = dict2obj(js or kwargs, list_func=list)
+    lang = nb_lang(nb)
+    nb.cells = [NbCell(i, o, lang) for i,o in enumerate(nb.cells)]
     return nb
 
 # %% #9a92ff5e
@@ -139,7 +133,7 @@ def parsed_(self:NbCell):
 def read_nb(path):
     "Return notebook at `path` (expands `~`)"
     path = Path(path).expanduser()
-    res = dict2nb(_read_json(path, encoding='utf-8'))
+    res = dict2nb(loads(path.read_text(encoding='utf-8')))
     res['path_'] = str(path)
     for c in res.cells: c['path_'] = res['path_']
     return res
@@ -160,9 +154,9 @@ def mk_cell(
 
 # %% #e7af3290
 def new_nb(cells=None, meta=None, nbformat=4, nbformat_minor=5):
-    "Returns an empty new notebook"
+    "Create a notebook from cell dictionaries or code strings."
     cells = [o if isinstance(o,dict) else mk_cell(o) for o in cells or []]
-    return dict2nb(cells=cells or [],metadata=meta or {},nbformat=nbformat,nbformat_minor=nbformat_minor)
+    return dict2nb(cells=cells, metadata=meta or {}, nbformat=nbformat, nbformat_minor=nbformat_minor)
 
 # %% #af62e5ef
 def cell_frontmatter(s:str, strvals:bool=False):
@@ -173,19 +167,14 @@ def cell_frontmatter(s:str, strvals:bool=False):
 # %% #cd61342b
 def md_frontmatter(s:str, strvals:bool=False):
     "Frontmatter synthesized from leading H1-formatted markdown lines: `# title`, `> description`, and `- key: value`"
-    import yaml
-    res, kvs = {}, []
-    for ln in s.splitlines():
-        if not (st := ln.strip()): continue
-        if 'title' not in res and (m := re.match(r'^#\s+(\S.*?)$', st)): res['title'] = m.group(1)
-        elif 'title' not in res: return {}
-        elif 'description' not in res and (m := re.match(r'^>\s+(\S.*?)$', st)): res['description'] = m.group(1)
+    lines = filter(None, map(str.strip, s.splitlines()))
+    if not (title := re.match(r'^#\s+(\S.*?)$', next(lines, ''))): return {}
+    res, kvs = dict(title=title.group(1)), []
+    for st in lines:
+        if 'description' not in res and (m := re.match(r'^>\s+(\S.*?)$', st)): res['description'] = m.group(1)
         elif m := re.match(r'^-\s+(\S.*:.*\S)$', st): kvs.append(m.group(1))
         else: break
-    if kvs:
-        try: res.update(frontmatter('---\n' + '\n'.join(kvs) + '\n---\n', strvals=strvals)[0])
-        except yaml.YAMLError as e: warn(f'Failed to create YAML dict for:\n{kvs}\n\n{e}\n')
-    return res
+    return res | frontmatter_lines(kvs, strvals)
 
 # %% #d6020cba
 def nb_frontmatter(nb, strvals:bool=False):
@@ -197,8 +186,23 @@ def nb_frontmatter(nb, strvals:bool=False):
     if raw: res.update(cell_frontmatter(raw.source, strvals=strvals))
     return res
 
+# %% #73b11b84
+def frontmatter_cells(nb, initial=None):
+    "Merge publishing frontmatter in notebook order over `initial`. Return the mapping and the set of contributing cell indices."
+    fm, used = dict(initial or {}), set()
+    for i, cell in enumerate(nb.cells):
+        if not (s := cell.get('source')): continue
+        ct = cell.cell_type
+        if ct=='raw' or (ct=='markdown' and i==0 and s.lstrip().startswith('---')): d = cell_frontmatter(s)
+        elif ct=='markdown' and 'title' not in fm: d = md_frontmatter(s)
+        else: continue
+        if d:
+            fm.update(d)
+            used.add(i)
+    return fm,used
+
 # %% #c2ed0d5e
-def _dir_pre(lang=None): return fr"\s*{langs[lang]}\s*\|"
+def _dir_pre(lang): return fr"\s*{langs[lang]}\s*\|"
 _cell_mgc = re.compile(r"^\s*%%\w+")
 
 def first_code_ln(code_list, re_pattern=None, lang='python'):
@@ -207,14 +211,12 @@ def first_code_ln(code_list, re_pattern=None, lang='python'):
     return first(i for i,o in enumerate(code_list) if o.strip() != '' and not re.match(re_pattern, o) and not _cell_mgc.match(o))
 
 # %% #b0cc33c0
+def _dir_value(v): return '' if v=='true' else v
+
 def _directive(s, lang='python'):
     "Parse a directive line into `(name, value)`; None if `s` is not a directive line"
-    if not re.match(_dir_pre(lang), s): return None
-    s = re.sub('^'+_dir_pre(lang), '', s).strip()
-    m = re.match(r'([^\s:]+)\s*:?\s?(.*?)\s*$', s, flags=re.S)
-    if not m: return None
-    name,v = m.groups()
-    return name, ('' if v=='true' else v)
+    m = re.match(fr'{_dir_pre(lang)}\s*([^\s:]+)\s*:?\s?(.*?)\s*$', s, flags=re.S)
+    if m: return m[1],_dir_value(m[2])
 
 # %% #16c08410
 def _meta_directives(meta):
@@ -222,51 +224,81 @@ def _meta_directives(meta):
     d = (meta or {}).get('nbdev') or {}
     if bad := [k for k,v in d.items() if not isinstance(v,str)]:
         raise TypeError(f"`nbdev` metadata directive values must be str (e.g 'true'/'false'), got non-str for: {bad}")
-    return {k:'' if v=='true' else v for k,v in d.items()}
+    return {k:_dir_value(v) for k,v in d.items()}
 
 def _dir_attrs(meta): return {k:v or True for k,v in _meta_directives(meta).items()}
 def _unparse_dir(v): return 'true' if v=='' else v
 
-def _dir_line(k, v, lang='python', quarto=False):
-    "A canonical directive comment line; with `quarto`, bare directives render as `: true`"
-    if quarto and not v: v = 'true'
-    return f"{langs[lang]}| {k}" + (f": {v}" if v else '') + '\n'
-
 # %% #726e4f03
 def dir_tag(meta):
-    "Meta-form nbdev directives in `meta` as a compact `[k k=v]` bracket tag, or `''` if none"
-    tag = ' '.join(k if not v else f'{k}={v}' for k,v in _meta_directives(meta).items())
+    "A compact `[k k=v]` tag for cell metadata or a full `NbCell`, or `''` for no directives."
+    dirs = meta.directives if isinstance(meta, NbCell) else _meta_directives(meta)
+    tag = ' '.join(k if not v else f'{k}={v}' for k,v in dirs.items())
     return f'[{tag}]' if tag else ''
 
 # %% #428ecb6a
-@patch
-def _partition(self:NbCell):
+def partition_directives(src, lang='python'):
     "Split source into leading directive lines (with magics and blanks) and the rest"
-    dirs = take_lines(self.source, fr'^({_dir_pre(self.lang_)}|\s*%%\w+|\s*$)')
-    return dirs.splitlines(True), self.source[len(dirs):].splitlines(True)
+    lines = src.splitlines(True)
+    i = ifnone(first_code_ln(lines, lang=lang), len(lines))
+    return lines[:i], lines[i:]
+
+def _extract_directives(src, lang, names=None):
+    "Return the selected directive comments as a dict and an iterator over the remaining lines."
+    dirs,code = partition_directives(src, lang)
+    found,keep = {},[]
+    for line in dirs:
+        d = _directive(line, lang)
+        if d and (names is None or d[0] in names): found[d[0]] = d[1]
+        else: keep.append(line)
+    return found,itertools.chain(keep, code)
+
+@patch
+def source_without_directives(self:NbCell):
+    "Cell source without the directive comments, keeping blanks and magics."
+    _,lines = _extract_directives(self.source, self.lang_)
+    return ''.join(lines)
+
+@patch
+def directives_to_meta(self:NbCell, names):
+    "Move the named comments into nbdev metadata and trim leading blank lines."
+    found,lines = _extract_directives(self.source, self.lang_, names)
+    if not found: return
+    meta = self.setdefault('metadata', {})
+    meta['nbdev'] = (meta.get('nbdev') or {}) | {k:_unparse_dir(v) for k,v in found.items()}
+    self.set_source(itertools.dropwhile(str.isspace, lines))
+
+def _read_directives(src, metadata, lang):
+    cmts,_ = _extract_directives(src, lang)
+    meta = {k:v for k,v in _meta_directives(metadata).items() if k not in cmts}
+    return cmts | meta, set(meta)
+
+def directives(src, metadata=None, lang='python'):
+    "Read leading directives from source and optional cell metadata. Source comments take precedence."
+    return _read_directives(src, metadata, (metadata or {}).get('language', lang))[0]
 
 def _directives_get(self):
     "Directives from leading comments and the metadata `nbdev` key; comments win. Assign a modified copy back to update the cell."
     if '_directives_' not in self:
-        dirs,_ = self._partition()
-        cmts = dict(t for t in (_directive(s, self.lang_) for s in dirs) if t)
-        meta = _meta_directives(self.get('metadata'))
-        self['_meta_names_'] = set(meta) - set(cmts)
-        self['_directives_'] = cmts | {k:v for k,v in meta.items() if k not in cmts}
+        self['_directives_'],self['_meta_names_'] = _read_directives(self.source, self.get('metadata'), self.lang_)
     return dict(self['_directives_'])
 
 # %% #530674c3
+def _write_directives(cell, items, quarto=False):
+    dirs,code = partition_directives(cell.source, cell.lang_)
+    lines = [o for o in dirs if _cell_mgc.match(o)]
+    for k,v in items:
+        suffix = f': {_unparse_dir(v)}' if quarto or v else ''
+        lines.append(f'{langs[cell.lang_]}| {k}{suffix}\n')
+    cell.set_source(lines + code)
+
 def _directives_set(self, d):
     if d == self.directives: return
     mnames = self['_meta_names_']
     meta = {k:_unparse_dir(v) for k,v in d.items() if k in mnames}
-    lines = [_dir_line(k, v, self.lang_) for k,v in d.items() if k not in mnames]
-    if meta:
-        if self.get('metadata') is None: self['metadata'] = AttrDict()
-        self['metadata']['nbdev'] = meta
-    elif 'nbdev' in (self.get('metadata') or {}): del self['metadata']['nbdev']
-    dirs,code = self._partition()
-    self.set_source(''.join([o for o in dirs if _cell_mgc.match(o)] + lines + code))
+    if meta: self['metadata']['nbdev'] = meta
+    elif metadata := self.get('metadata'): metadata.pop('nbdev', None)
+    _write_directives(self, ((k,v) for k,v in d.items() if k not in mnames))
 
 NbCell.directives = property(_directives_get, _directives_set)
 
@@ -282,10 +314,7 @@ def has_directive(self:NbCell, name): return self.directive(name) is not None
 @patch
 def remove_directives(self:NbCell, quarto=False):
     "Strip directives from source, keeping cell magics; with `quarto`, instead materialize every directive (metadata included) as a Quarto option line"
-    dirs,code = self._partition()
-    keep = [o for o in dirs if _cell_mgc.match(o)]
-    if quarto: keep += [_dir_line(k, v, self.lang_, quarto=True) for k,v in self.directives.items()]
-    self.set_source(''.join(keep + code))
+    _write_directives(self, self.directives.items() if quarto else (), quarto)
 
 # %% #7c7bab22
 def _split_mime(data):
@@ -304,12 +333,15 @@ def _split_cell(c):
             else o for o in c['outputs']]
     return c
 
-def nb2dict(d, k=None):
-    "Convert parsed notebook to `dict`"
-    if k=='cells' and isinstance(d, list): d = list(map(_split_cell, d))
-    if isinstance(d, list): return list(map(nb2dict,d))
+def cells2dict(cells):
+    "Convert cells to a list of plain dictionaries with multiline text split for notebook files."
+    return [nb2dict(_split_cell(c)) for c in cells]
+
+def nb2dict(d):
+    "Convert a notebook to its on-disk dictionary, or cells to plain dictionaries without splitting text."
+    if isinstance(d, list): return [nb2dict(c) for c in d]
     if not isinstance(d, dict): return d
-    return dict(**{k:nb2dict(v,k) for k,v in d.items() if k[-1] != '_'})
+    return {k:cells2dict(v) if k=='cells' else obj2dict(v) for k,v in d.items() if not k.endswith('_')}
 
 # %% #21ffe533
 def nb2str(nb):
@@ -362,6 +394,45 @@ def find_id(
 
 def _nb_cell(nb, cell_id): return find_id(nb.cells, cell_id, 'cell')
 
+# %% #f9eda9e3
+class Notebook:
+    "Read, query, and edit Jupyter notebooks"
+    def __init__(self, nb, path=None):
+        path = path or Path("unnamed.ipynb")
+        store_attr()
+
+    @classmethod
+    def open(cls, path): return cls(read_nb(p := Path(path).expanduser().resolve()), p)
+
+    def save(self, path=None): write_nb(self.nb, path or self.path)
+
+    @property
+    def cells(self): return self.nb.cells
+    @property
+    def meta(self): return self.nb.metadata
+
+    def __getitem__(self, k): return self.cells[k] if isinstance(k, (int, slice)) else _nb_cell(self.nb, k)
+    def __setitem__(self, k, source): self[k].set_source(source)
+    def __len__(self): return len(self.cells)
+    def __iter__(self): return iter(self.cells)
+    def __contains__(self, k): return any(c.id==k for c in self)
+    def __delitem__(self, k): self.cells.remove(self[k])
+    def __repr__(self): return cells2xml(self.cells, path=self.path)
+    @property
+    def concise (self): return cells2xml(self.cells, path=self.path.name, incl_out=False)
+
+# %% #e064c39e
+@patch
+@delegates(view_lines)
+def view_cell(self:Notebook, id, nums=True, incl_out=False, trunc_out=True, **kwargs):
+    "View cell source by id or index, optionally including outputs"
+    cell = self[id]
+    res = view_lines(cell.source, nums=nums, **kwargs)
+    if not isinstance(res, PrettyString): return res
+    if incl_out and (o := render_text(cell.get('outputs') or [])):
+        return PrettyString(f"{res}\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>")
+    return res
+
 # %% #421b2b9c
 def view_cell(
     path:str, # Notebook file to read (expands `~`)
@@ -374,12 +445,7 @@ def view_cell(
     trunc_out:bool=True # Truncate included outputs to ~512 chars?
 ):
     "View a cell's source, optionally limited to 1-based line range"
-    cell = _nb_cell(read_nb(path), cell_id)
-    res = view_lines(cell.source, start_line, end_line, nums, lnhashs)
-    if not res or res.startswith('error:'): return res
-    if incl_out and (o := render_text(cell.get('outputs') or [])):
-        res = PrettyString(f"{res}\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>")
-    return res
+    return Notebook.open(path).view_cell(cell_id, nums, incl_out, trunc_out, start_line=start_line, end_line=end_line, lnhashs=lnhashs)
 
 # %% #3453e541
 _cell_edit_doc = """
@@ -438,7 +504,10 @@ def diff_cells(
             if xb: yield CellEdit('insert', new=xb, idx=i1)
 
 # %% #86453c0f
-def _is_text(x): return isinstance(x,str) or (isinstance(x,list) and all(isinstance(o,str) for o in x))
+def _is_text(x): return isinstance(x,str) or _is_lines(x)
+def _valid_count(o):
+    n = o.get('execution_count', -1)
+    return n is None or type(n) is int and n>=0
 
 def _output_err(o):
     "Error message for structural problems in code cell output `o`, or None if fine"
@@ -450,11 +519,11 @@ def _output_err(o):
     elif ot in ('display_data','execute_result'):
         for k in ('data', 'metadata'):
             if not isinstance(o.get(k), dict): return f"{ot} requires a {k} dict"
-        if ot=='execute_result' and ('execution_count' not in o or not (o['execution_count'] is None or isinstance(o['execution_count'], int))):
-            return "execute_result requires an int or None execution_count"
+        if ot=='execute_result' and not _valid_count(o):
+            return "execute_result requires a nonnegative integer or None execution_count"
     elif ot=='error':
         if not (isinstance(o.get('ename'), str) and isinstance(o.get('evalue'), str)): return "error requires str ename and evalue"
-        if not (isinstance(o.get('traceback'), list) and _is_text(o.get('traceback'))): return "error requires a traceback list of str"
+        if not _is_lines(o.get('traceback')): return "error requires a traceback list of str"
     else: return f"unknown output_type {ot!r}"
 
 # %% #13270537
@@ -467,34 +536,47 @@ def validate_cell(cell, idx=None):
     if not isinstance(cell.get('metadata'), dict): raise ValueError(f"{where}: metadata must be a dict")
     if ct=='code':
         if not isinstance(cell.get('outputs'), list): raise ValueError(f"{where}: code cell requires an outputs list")
-        if 'execution_count' not in cell: raise ValueError(f"{where}: code cell requires execution_count")
+        if not _valid_count(cell): raise ValueError(f"{where}: code cell requires execution_count to be a nonnegative integer or None")
         for j,o in enumerate(cell['outputs']):
             if msg := _output_err(o): raise ValueError(f"{where} output {j}: {msg}")
     elif k := first(k for k in ('outputs','execution_count') if k in cell): raise ValueError(f"{where}: {k} not allowed in a {ct} cell")
     return cell
 
 # %% #4feeeb97
+def _duplicates(cells):
+    "Yield cells with repeated ids. If the caller assigns a new id, count it as seen too."
+    seen = set()
+    for c in cells:
+        if c.get('id') in seen: yield c
+        seen.add(c.get('id'))
+
 def validate_nb(nb):
     "Raise `ValueError` for structural problems in notebook `nb`; returns it unchanged if fine"
     if k := first(k for k in ('cells','metadata','nbformat') if k not in nb): raise ValueError(f"notebook requires {k!r}")
     for i,c in enumerate(nb['cells']): validate_cell(c, i)
-    ids = [c.get('id') for c in nb['cells'] if c.get('id')]
-    if dups := {o for o in ids if ids.count(o)>1}: raise ValueError(f"duplicate cell id(s): {', '.join(sorted(dups))}")
+    dups = {c['id'] for c in _duplicates(nb['cells']) if c.get('id')}
+    if dups: raise ValueError(f"duplicate cell id(s): {', '.join(sorted(dups))}")
     return nb
 
 # %% #d38902eb
+def _repair_fields(o, where, counted):
+    res = []
+    if not isinstance(o.get('metadata'), dict):
+        o['metadata'] = {}
+        res.append(f"{where}: set metadata")
+    if counted and not _valid_count(o):
+        o['execution_count'] = None
+        res.append(f"{where}: set execution_count")
+    return res
+
 def _repair_outputs(cell, where):
+    "Repair missing metadata and counts. Report discarded outputs by their original positions in the cell."
     res, outs = [], []
     for j,o in enumerate(cell['outputs']):
-        if isinstance(o, dict):
-            ot = o.get('output_type')
-            if ot in ('display_data','execute_result') and not isinstance(o.get('metadata'), dict):
-                o['metadata'] = {}
-                res.append(f"{where} output {j}: set metadata")
-            if ot=='execute_result' and ('execution_count' not in o or not (o['execution_count'] is None or isinstance(o['execution_count'], int))):
-                o['execution_count'] = None
-                res.append(f"{where} output {j}: set execution_count")
-        if msg := _output_err(o): res.append(f"{where} output {j}: removed output ({msg})")
+        loc = f"{where} output {j}"
+        ot = o.get('output_type') if isinstance(o, dict) else None
+        if ot in ('display_data','execute_result'): res += _repair_fields(o, loc, ot=='execute_result')
+        if msg := _output_err(o): res.append(f"{loc}: removed output ({msg})")
         else: outs.append(o)
     cell['outputs'] = outs
     return res
@@ -502,21 +584,17 @@ def _repair_outputs(cell, where):
 # %% #1e0fa8a3
 def repair_cell(cell, idx=None):
     "Fix deterministic structural problems in `cell`, returning a list of repairs made"
-    res,where = [],f"cell {cell.get('id', idx)}"
+    where = f"cell {cell.get('id', idx)}"
+    code = cell.get('cell_type')=='code'
+    res = _repair_fields(cell, where, code)
     src = cell.get('source', '')
     if not _is_text(src):
         cell['source'] = ''.join(map(str, listify(src)))
         res.append(f"{where}: coerced source to text")
-    if not isinstance(cell.get('metadata'), dict):
-        cell['metadata'] = {}
-        res.append(f"{where}: set metadata")
-    if cell.get('cell_type')=='code':
+    if code:
         if not isinstance(cell.get('outputs'), list):
             cell['outputs'] = []
             res.append(f"{where}: added outputs list")
-        if 'execution_count' not in cell:
-            cell['execution_count'] = None
-            res.append(f"{where}: added execution_count")
         res += _repair_outputs(cell, where)
     else:
         for k in ('outputs','execution_count'):
@@ -534,12 +612,14 @@ def repair_nb(nb):
             nb[k] = v
             res.append(f"added notebook {k}")
     for i,c in enumerate(nb['cells']): res += repair_cell(c, i)
-    seen = set()
-    for c in nb['cells']:
-        if (i := c.get('id')) in seen:
-            c['id'] = rtoken_hex(4)
-            res.append(f"cell {i}: duplicate id, regenerated as {c['id']}")
-        seen.add(c.get('id'))
+    return res + repair_cell_ids(nb['cells'])
+
+def repair_cell_ids(cells):
+    "Give repeated cell ids fresh values, keeping the first occurrence. Return the repair log."
+    res = []
+    for c in _duplicates(cells):
+        old,c['id'] = c.get('id'),rtoken_hex(4)
+        res.append(f"cell {old}: duplicate id, regenerated as {c['id']}")
     return res
 
 # %% #530b9cd1
@@ -574,11 +654,11 @@ def mk_error(traceback, ename='', evalue=''):
     return dict(output_type='error', ename=ename, evalue=evalue, traceback=listify(traceback))
 
 # %% #261e7a62
-def _mkout(typ, metadata=None, **data): return dict(output_type=typ, data={k.replace('_','/'):v for k,v in data.items()}, metadata=metadata or {})
+def _mkout(typ, metadata, **data): return dict(output_type=typ, data={k.replace('_','/'):v for k,v in data.items()}, metadata=metadata or {})
 
-def mk_result(metadata=None, **data):
-    "Helper to create an execute_result output dict"
-    return _mkout('execute_result', metadata, **data)
+def mk_result(metadata=None, *, execution_count=None, **data):
+    "Create an execute_result output with an optional execution count."
+    return _mkout('execute_result', metadata, **data) | dict(execution_count=execution_count)
 
 def mk_display(metadata=None, **data):
     "Helper to create a display_data output dict"
@@ -642,7 +722,7 @@ def _cap_tb(tb, maxlen):
     return ['\n'.join(l for l in (_tb_line(x, maxlen) for x in c.split('\n')) if l is not None) for c in tb[:-1]] + tb[-1:]
 
 # %% #3a0d1876
-def _render_text(out, html1st=False, tb_maxlen=None):
+def _render_text(out, html1st, tb_maxlen):
     typ = out['output_type']
     if typ=='error' and tb_maxlen: out = {**out, 'traceback': _cap_tb(out.get('traceback', []), tb_maxlen)}
     mime,d = preferred_msg_out(out, html1st=html1st, include_imgs=False)
@@ -684,36 +764,6 @@ def cells2xml(cells, wrap=NB, ids=True, incl_out=True, **kw):
     return to_xml(wrap(*[cell2xml(c, ids=ids, incl_out=incl_out) for c in cells], **kw), do_escape=False)
 
 
-# %% #f9eda9e3
-class Notebook:
-    "Read, query, and edit Jupyter notebooks"
-    def __init__(self, nb, path=None):
-        path = path or Path("unnamed.ipynb")
-        store_attr()
-
-    @property
-    def _id2cell(self): return {c.id: c for c in self.nb.cells}
-
-    @classmethod
-    def open(cls, path): return cls(read_nb(p := Path(path).expanduser().resolve()), p)
-
-    def save(self, path=None): write_nb(self.nb, path or self.path)
-
-    @property
-    def cells(self): return self.nb.cells
-    @property
-    def meta(self): return self.nb.metadata
-
-    def __getitem__(self, k): return self.cells[k] if isinstance(k, (int, slice)) else _nb_cell(self.nb, k)
-    def __setitem__(self, k, source): self[k].set_source(source)
-    def __len__(self): return len(self.cells)
-    def __iter__(self): return iter(self.cells)
-    def __contains__(self, k): return k in self._id2cell
-    def __delitem__(self, k): self.cells.remove(self[k])
-    def __repr__(self): return cells2xml(self.cells, path=self.path)
-    @property
-    def concise (self): return cells2xml(self.cells, path=self.path.name, incl_out=False)
-
 # %% #af50ea0b
 def _cell_method(f):
     def method(self, *args, **kw):
@@ -728,47 +778,45 @@ def _cell_method(f):
 for _f in (insert_line, str_replace, strs_replace, replace_lines, del_lines, ast_replace): setattr(NbCell, _f.__name__, _cell_method(_f))
 
 # %% #161b6662
+def insert_idx(items, idx=None, after=None, before=None, unit='item'):
+    "Insertion position in `items`. An anchor (object, id or unique prefix) overrides `idx`, which defaults to the end."
+    ref = after if after is not None else before
+    if ref is None: return len(items) if idx is None else idx
+    if isinstance(ref, str): ref = find_id(items, ref, unit)
+    return items.index(ref) + (after is not None)
+
 @patch
 def add(self:Notebook, source, cell_type='code', idx=None, after=None, before=None, **kwargs):
     "Add a new cell with `source` at `idx` (default: end), or `after`/`before` a cell id"
-    if after: idx = next((i for i,c in enumerate(self.cells) if c.id==after), None)
-    if idx is None and after: raise KeyError(after)
-    if idx is not None: idx += 1
-    elif before: idx = next((i for i,c in enumerate(self.cells) if c.id==before), None)
-    if idx is None and before: raise KeyError(before)
+    pos = insert_idx(self.cells, idx, after, before, 'cell')
     c = mk_cell(source, cell_type=cell_type, **kwargs)
-    if idx is None: self.cells.append(c)
-    else: self.cells.insert(idx, c)
+    self.cells.insert(pos, c)
     return c
 
 # %% #8ad4e43b
 @patch
-def md(self:Notebook, source, idx=None, after=None, before=None, **kwargs):
-    "Add a new cell with `source` at `idx` (default: end), or `after`/`before` a cell id"
-    return self.add(source, cell_type='markdown', idx=idx, after=after, before=before, **kwargs)
+@delegates(Notebook.add, but=['cell_type'], keep=True)
+def md(self:Notebook, source, **kwargs):
+    "Add a new markdown cell with `source` at `idx` (default: end), or `after`/`before` a cell id"
+    return self.add(source, cell_type='markdown', **kwargs)
 
 # %% #63ba4a93
+def move_items(items, moved, after=None, before=None, unit='item'):
+    "Move the sequence `moved` within `items`, applying the new order only when the destination resolves."
+    dest = insert_idx(items, after=after, before=before, unit=unit)
+    order = list(items)
+    for o in moved:
+        src = order.index(o)
+        order.pop(src)
+        if src<dest: dest -= 1
+    order[dest:dest] = moved
+    items[:] = order
+
 @patch
 def move(self:Notebook, src_ids, after=None, before=None):
     "Move cells with `src_ids` after/before a cell id, or to end"
     cells = [self[k] for k in listify(src_ids)]
-    for c in cells: self.cells.remove(c)
-    if after: idx = next((i+1 for i,c in enumerate(self.cells) if c.id==after), None)
-    elif before: idx = next((i for i,c in enumerate(self.cells) if c.id==before), None)
-    else: idx = len(self.cells)
-    if idx is None: raise KeyError(after or before)
-    for i,c in enumerate(cells): self.cells.insert(idx+i, c)
-
-# %% #e064c39e
-@patch
-def view_cell(self:Notebook, id, nums=True, incl_out=False, trunc_out=True):
-    "Show cell source with optional line numbers"
-    c = self[id]
-    lines = c.source.splitlines()
-    if nums: lines = [f'{i+1:6d} │ {l}' for i,l in enumerate(lines)]
-    res = '\n'.join(lines)
-    if incl_out and (o := render_text(c.get('outputs') or [])): res += f"\n<out>\n{truncstr(o, 512) if trunc_out else o}\n</out>"
-    return res
+    move_items(self.cells, cells, after, before, 'cell')
 
 # %% #4bf3dc2e
 MAXLEN = 180 # Most characters shown per displayed line
@@ -796,7 +844,7 @@ class CellRows(list):
 @patch
 def summary(self:Notebook, maxlen=MAXLEN):
     "One `CellRow` line per cell"
-    return CellRows(CellRow(c, maxlen) for c in self.cells)
+    return CellRows(CellRow(c, maxlen) for c in self)
 
 def summary_nb(
     path, # Notebook file to read
@@ -817,6 +865,13 @@ class Found:
         super().__init__(items if items is not None else [])
         self.matched = set(matched) if matched is not None else {o.id for o in self}
         self.maxlen = maxlen
+    @classmethod
+    def from_hits(cls, items, hits, before=0, after=0, context=None, maxlen=MAXLEN):
+        "Select matched indices in `items` and their neighbours, merging overlapping ranges"
+        if context is None and not (before or after): context = 1
+        if context: before = after = context
+        keep = [o for lo,hi in context_ranges(items, hits, before, after) for o in items[lo:hi]]
+        return cls(keep, matched={items[i].id for i in hits}, maxlen=maxlen)
     def kind(self, o): return 'match' if o.id in self.matched else 'context'
     def __getitem__(self, k):
         if not isinstance(k, str): raise TypeError(f"Find results include context rows, so a position may hold a neighbour of the match: index by {self._unit} id (exact or unique prefix), e.g. res[{next(iter(sorted(self.matched)), 'ab12')!r}]")
@@ -826,10 +881,8 @@ class Found:
 class FoundCells(Found, list):
     "Find results: cells indexed by id (exact or unique prefix), shown as `CellRow` lines with context rows marked"
     _unit = 'cell'
-    def __repr__(self):
-        rows = [c if isinstance(c, CellRow) else CellRow(c, self.maxlen) for c in self]
-        for r in rows: r.kind = self.kind(r)
-        return '\n'.join(repr(r) for r in rows)
+    def _rows(self): return CellRows(c if isinstance(c, CellRow) else CellRow(c, self.maxlen, self.kind(c)) for c in self)
+    def __repr__(self): return repr(self._rows())
 
 # %% #93d8cd94
 @patch
@@ -843,28 +896,20 @@ def find_cells(self:Notebook,
     maxlen:int=MAXLEN, # Maximum source characters per displayed cell
 ):
     "Find live cells matching all the given criteria, plus `before`/`after`/`context` neighbouring cells"
-    if context is None: context = 0 if before or after else 1
-    if context: before = after = context
-    if ids: ids = {_nb_cell(self.nb, i.strip() if isinstance(i,str) else i.id).id for i in (ids.split(',') if isinstance(ids,str) else ids)}
-    cs = self.cells
-    idxs = [i for i,c in enumerate(cs) if (not pat or re.search(pat, c.source)) and (not cell_type or c.cell_type==cell_type) and (not ids or c.id in ids)]
-    keep = [c for lo,hi in context_ranges(cs, idxs, before, after) for c in cs[lo:hi]]
-    return FoundCells(keep, matched={cs[i].id for i in idxs}, maxlen=maxlen)
+    if ids: ids = {self[i.strip() if isinstance(i,str) else i.id].id for i in (ids.split(',') if isinstance(ids,str) else ids)}
+    idxs = [i for i,c in enumerate(self) if (not pat or re.search(pat, c.source)) and (not cell_type or c.cell_type==cell_type) and (not ids or c.id in ids)]
+    return FoundCells.from_hits(self, idxs, before, after, context, maxlen)
 
 # %% #cb639e77
+@delegates(Notebook.find_cells)
 def find_cells(
     path, # Notebook file to search
-    pat:str='', # Regex over cell source
-    cell_type:str=None, # Optional limit by type ('code', 'markdown', or 'raw')
-    ids='', # Optional limit by cell ids (comma-separated str, or list); exact or unique prefixes
-    before:int=0, # Also include n cells before each match
-    after:int=0, # Also include n cells after each match
-    context:int=None, # Cells of context around matches (default 1; 0 when `before` or `after` is given)
-    maxlen:int=MAXLEN, # Maximum source characters per displayed cell
+    pat:str='',
+    **kwargs
 ):
     "Snapshot `FoundCells` for matching cells in the notebook at `path`"
-    fc = Notebook.open(path).find_cells(pat, cell_type, ids=ids, before=before, after=after, context=context)
-    return FoundCells([CellRow(c, maxlen) for c in fc], matched=fc.matched)
+    fc = Notebook.open(path).find_cells(pat, **kwargs)
+    return FoundCells(fc._rows(), fc.matched, fc.maxlen)
 
 # %% #202a29f1
 def deep_merge(
@@ -893,13 +938,13 @@ def update_cell(
     def _snap(): return f"{to_xml(cell2xml(c, incl_out=False))}\nmeta: {dict(sorted(c.get('metadata',{}).items()))}"
     before = _snap()
     for k,v in kwargs.items(): c[k] = v
-    if mergemeta is not None: c.metadata = deep_merge(dict(c.get('metadata',{})), mergemeta)
+    if mergemeta is not None: c.metadata = deep_merge(c.get('metadata',{}), mergemeta)
     if export is not None:
         d = c.directives
-        if export: d.setdefault('export', '')
-        else:
-            d.pop('export', None)
-            d.pop('exports', None)
+        active = d.keys() & {'export', 'exports'}
+        if not export:
+            for k in active: del d[k]
+        elif not active: d['export'] = ''
         c.directives = d
     repair_cell(c)
     validate_cell(c)
@@ -913,6 +958,8 @@ def is_export_call(src:str) -> bool:
     if not src or not any(f'{n}(' in src for n in names): return False
     try: tree = ast.parse(src)
     except SyntaxError: return True
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)): n.body = []
     return any(isinstance(n, ast.Call) and (getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)) in names for n in ast.walk(tree))
 
 # %% #4db01b15
@@ -970,6 +1017,8 @@ async def run_cell(
     cell_id=None, # Optional cell id, passed through to `run_cell_async`
 ):
     "Run one cell on `shell`: transform, await `run_cell_async` on the calling loop, and fire the post events; returns the `ExecutionResult`"
+    if getattr(shell, 'async_posts_events', False):
+        return await shell.run_cell_async(raw_cell, store_history, silent, shell_futures=shell_futures, cell_id=cell_id)
     preprocessing_exc_tuple = None
     try: transformed_cell = shell.transform_cell(raw_cell)
     except Exception:
@@ -986,15 +1035,61 @@ async def run_cell(
 # %% #ec976147
 def _msg_type(msg): return msg.get('msg_type') or msg['header']['msg_type']
 
+def _msg_output(mt, c):
+    "Convert message content to a notebook output, or return None for non-output messages."
+    if mt=='stream': return mk_stream(c['name'], join_out(c['text']))
+    if mt=='error': return dict(output_type=mt, ename=c['ename'], evalue=c['evalue'], traceback=c['traceback'])
+    if mt in ('display_data', 'execute_result'):
+        out = dict(output_type=mt, metadata=c.get('metadata') or {}, data=c['data'])
+        if mt=='execute_result': out['execution_count'] = c.get('execution_count')
+        return out
+
 def msg2out(msg):
     "nbformat-style output dict for Jupyter iopub message dict `msg`"
-    mt,c = _msg_type(msg),msg['content']
-    if mt=='stream': return dict(output_type=mt, name=c['name'], text=c['text'])
-    if mt=='error': return dict(output_type=mt, ename=c['ename'], evalue=c['evalue'], traceback=c['traceback'])
-    if mt=='execute_result': return dict(output_type=mt, metadata=c.get('metadata') or {}, data=c['data'], execution_count=c.get('execution_count'))
-    if mt=='display_data': return dict(output_type=mt, metadata=c.get('metadata') or {}, data=c['data'])
-    raise ValueError(f'Unrecognized output msg type: {mt!r}')
+    mt = _msg_type(msg)
+    out = _msg_output(mt, msg['content'])
+    if out is None: raise ValueError(f'Unrecognized output msg type: {mt!r}')
+    return out
 
-def msgs2outs(msgs):
-    "nbformat-style output dicts for the output messages in `msgs`, skipping other message types"
-    return [msg2out(m) for m in msgs if _msg_type(m) in ('stream','execute_result','display_data','error')]
+# %% #2c1dc951
+def apply_out_msg(
+    outputs:list, # Accumulated nbformat output dicts (mutated in place)
+    msg:dict, # Jupyter iopub message dict
+    clear_pending:bool=False, # Whether a deferred `clear_output(wait=True)` is pending
+    *,
+    trunc=None, # Optional transform applied to each new or merged output dict
+) -> bool: # Updated `clear_pending` state
+    "Apply Jupyter iopub message `msg` to `outputs` in place; handles `clear_output`, `update_display_data`, and stream coalescing"
+    mt,c = _msg_type(msg),msg.get('content') or {}
+    if mt=='clear_output':
+        if c.get('wait'): return True
+        outputs.clear()
+        return False
+    isupd = mt=='update_display_data'
+    out = _msg_output('display_data' if isupd else mt, c)
+    if out is None: return clear_pending
+    if clear_pending: outputs.clear()
+    replace_at = ()
+    if mt=='stream' and outputs:
+        prev = outputs[-1]
+        if prev.get('output_type')=='stream' and prev.get('name')==out['name']:
+            out = dict(prev, text=join_out(prev['text']) + out['text'])
+            replace_at = (-1,)
+    if trunc: out = trunc(out)
+    if did := nested_idx(c, 'transient', 'display_id'):
+        if 'metadata' in out: out = dict(out, metadata=dict(out['metadata'] or {}, did=did))
+        if isupd: replace_at = [i for i,o in enumerate(outputs) if nested_idx(o, 'metadata', 'did')==did]
+    if not replace_at: outputs.append(out)
+    for i in replace_at: outputs[i] = copy.deepcopy(out) if len(replace_at)>1 else out
+    return False
+
+# %% #93ad1d27
+def msgs2outs(
+    msgs, # Iterable of Jupyter iopub message dicts
+    *,
+    trunc=None, # Optional transform applied to each new or merged output dict
+) -> list: # Accumulated nbformat output dicts
+    "nbformat-style output dicts for the output messages in `msgs`, applying clears, display updates, and stream merging"
+    outs, pending = [], False
+    for m in msgs: pending = apply_out_msg(outs, m, pending, trunc=trunc)
+    return outs

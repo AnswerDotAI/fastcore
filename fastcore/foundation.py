@@ -161,10 +161,8 @@ class L(GetAttr, CollBase, metaclass=_L_Meta):
     def _repr_pretty_(self, p, cycle): p.text('...' if cycle else repr(self.items) if is_array(self.items) else coll_repr(self))
 
 # %% #05e35e65
-# Here we are fixing the signature of L. What happens is that the __call__ method on the MetaClass of L shadows the __init__
-# giving the wrong signature (https://stackoverflow.com/questions/49740290/call-from-metaclass-shadows-signature-of-init).
-def _f(items=None, *rest, use_list=False, match=None): ...
-L.__signature__ = inspect.signature(_f)
+# _L_Meta.__call__ shadows the constructor's signature.
+L.__signature__ = sig_with_params(inspect.signature(L.__init__), remove='self')
 
 # %% #68e52115
 Sequence.register(L);

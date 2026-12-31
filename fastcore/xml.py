@@ -37,6 +37,7 @@ import types,json,re
 from typing import Mapping
 from functools import partial
 from html import escape
+from xml.sax.saxutils import escape as xml_escape, quoteattr
 
 # %% #e1b62c2c
 def _fix_k(k): return k if k=='_' else k.lstrip('_').replace('_', '-')
@@ -164,14 +165,9 @@ def _noescape(s): return '' if s is None else s.__html__() if hasattr(s, '__html
 
 # %% #0255b96f
 def _to_attr(k,v):
-    if isinstance(v,bool): return str(k) if v else ''
-    if isinstance(v,str) and ('&' in v or '<' in v or '>' in v): v = escape(v, quote=False)
-    elif isinstance(v, Mapping): v = json.dumps(v)
-    elif hasattr(v, '__html__'): v = v.__html__()
-    else: v = str(v)
-    if '"' not in v: return f'{k}="{v}"'
-    v = v.replace("'", '&#39;')
-    return f"{k}='{v}'"
+    if v is True: return str(k)
+    value = json.dumps(v) if isinstance(v, Mapping) else str(_noescape(v))
+    return f'{k}={quoteattr(value)}'
 
 def _open_tag(tag, attrs):
     sattrs = ' '.join(_to_attr(k, v) for k, v in attrs.items()
@@ -187,7 +183,7 @@ _ws_significant = {'pre', 'code', 'textarea', 'script'}
 # %% #db55801a
 def _is_ft(o): return isinstance(o, (list, tuple, L, FT)) or hasattr(o, '__ft__')
 
-def _to_xml(elm, lvl=0, indent=True, do_escape=True):
+def _to_xml(elm, lvl, indent, do_escape):
     "Convert `FT` element tree into an XML string"
     esc_fn = _escape if do_escape else _noescape
     if hasattr(elm, '__ft__'): elm = elm.__ft__()
@@ -263,6 +259,7 @@ from keyword import iskeyword
 # %% #8cb06993
 _xml_uri = 'http://www.w3.org/XML/1998/namespace'
 _xmlns_uri = 'http://www.w3.org/2000/xmlns/'
+_xml_default_ns = {'': '', 'xml': _xml_uri}
 _xml_start = r'A-Z_a-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u02ff\u0370-\u037d\u037f-\u1fff\u200c-\u200d\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf\ufdf0-\ufffd\U00010000-\U000effff'
 _xml_local = re.compile(fr'[{_xml_start}][{_xml_start}\-.0-9\u00b7\u0300-\u036f\u203f-\u2040]*')
 _xml_illegal = re.compile(r'[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]')
@@ -315,10 +312,11 @@ class XML:
 # %% #642fc6f0
 @patch
 def _render(self:XML, inherited, output):
-    from xml.sax.saxutils import escape as xml_escape, quoteattr
     output.append(f'<{self.tag}')
     for prefix, uri in self.ns.items():
-        if inherited.get(prefix) != uri: output.append(f' {f"xmlns:{prefix}" if prefix else "xmlns"}={quoteattr(uri)}')
+        if inherited.get(prefix)==uri: continue
+        name = f'xmlns:{prefix}' if prefix else 'xmlns'
+        output.append(f' {name}={quoteattr(uri)}')
     for name, value in self.attrs.items(): output.append(f' {name}={quoteattr(value)}')
     if not self.children: return output.append('/>')
     output.append('>')
@@ -332,7 +330,7 @@ def _render(self:XML, inherited, output):
 def render(self:XML, inherited=None):
     "Serialize, declaring the bindings not already in scope: `inherited` maps the prefixes bound where the markup will be inserted, `{}` declares every binding, and `None` renders a standalone document"
     output = []
-    self._render({'xml': _xml_uri, **({'': ''} if inherited is None else inherited)}, output)
+    self._render(_xml_default_ns if inherited is None else {'xml': _xml_uri, **inherited}, output)
     return ''.join(output)
 
 # %% #e16ba170
@@ -360,7 +358,7 @@ class E:
         ns=None, # Prefix-to-URI bindings, including prefixes used only in values
     ):
         self._prefix,self._attr_ns = prefix,attr_ns
-        self._ns = {'': '', 'xml': _xml_uri, **(ns or {})}
+        self._ns = {**_xml_default_ns, **(ns or {})}
         for p in (prefix, attr_ns):
             if p and (not _xml_local.fullmatch(p) or p=='xmlns'): raise ValueError(f'Invalid XML prefix: {p!r}')
         for p, uri in self._ns.items():

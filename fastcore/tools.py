@@ -26,16 +26,16 @@ Docs: https://fastcore.fast.ai/tools.md"""
 
 # %% auto #0
 __all__ = ['file_insert_line', 'file_str_replace', 'file_strs_replace', 'file_replace_lines', 'file_del_lines',
-           'file_ast_replace', 'insert_line', 'str_replace', 'strs_replace', 'replace_lines', 'del_lines', 'line_hash',
-           'lnhash', 'lnhash_at', 'JournalStat', 'Journal', 'record_edit', 'journal', 'init_journal', 'view_lines',
-           'view_file', 'create_file', 'file_edit', 'ast_replace']
+           'file_ast_replace', 'insert_line', 'str_replace', 'strs_replace', 'replace_spans', 'replace_lines',
+           'del_lines', 'line_hash', 'lnhash', 'lnhash_at', 'JournalStat', 'Journal', 'record_edit', 'journal',
+           'init_journal', 'view_lines', 'view_file', 'create_file', 'file_edit', 'ast_replace']
 
 # %% #578246d2
 import json,time,zlib
 from datetime import datetime
-from difflib import SequenceMatcher
+from difflib import unified_diff
 from .imports import *
-from .meta import splice_sig
+from .meta import delegates,splice_sig
 from .basics import PrettyString
 from .xtras import str_diff
 
@@ -49,27 +49,26 @@ def insert_line(
     lines = text.splitlines()
     if not (0 <= insert_line <= len(lines)): raise ValueError(f'Invalid line {insert_line}. Valid range: 0-{len(lines)}')
     lines.insert(insert_line, new_str)
-    return '\n'.join(lines)
+    return '\n'.join(lines) + '\n'*text.endswith('\n')
 
 # %% #dc8ed4b7
-def _norm_lines(n:int, start:int=None, end:int=None):
-    "Normalize and validate line range; `None` start/end mean first/last line. Returns (start, end) or raises ValueError."
-    if start is None: start = 1
-    if end is None: end = n
-    if end < 0: end = n + end + 1
-    if not (1 <= start <= n): raise ValueError(f'Invalid start line {start}. Valid range: 1-{n}')
-    if not (start <= end <= n): raise ValueError(f'Invalid end line {end}. Valid range: {start}-{n}')
-    return start, end
+def _end_line(n, end):
+    if end is None: return n
+    return n+end+1 if end < 0 else end
 
-# %% #de6955ee
-def _str_repl(s, old_str, new_str, n_matches=None, pat=None, label=''):
-    "Replace `old_str` (or compiled `pat`) in `s`, raising `ValueError` if absent"
-    def _err(): return ValueError(f"Failed to find {old_str!r}{label} in: {s[:200]!r}" + ('...' if len(s)>200 else ''))
-    if pat:
-        if not pat.search(s): raise _err()
-        return pat.sub(new_str, s, count=n_matches or 0)
-    if old_str not in s: raise _err()
-    return s.replace(old_str, new_str) if n_matches is None else s.replace(old_str, new_str, n_matches)
+def _edit_lines(text, start, end):
+    "Split text into lines and convert a 1-based inclusive range to Python slice bounds. Omitted bounds select the first or last line."
+    lines = text.splitlines(True)
+    n = len(lines)
+    if start is None: start = 1
+    end = _end_line(n, end)
+    if not 1 <= start <= n: raise ValueError(f'Invalid start line {start}. Valid range: 1-{n}')
+    if not start <= end <= n: raise ValueError(f'Invalid end line {end}. Valid range: {start}-{n}')
+    return lines,start-1,end
+
+def _matching_lines(lines, start, end, pattern, invert):
+    pat = re.compile(pattern)
+    return (i for i in range(start,end) if bool(pat.search(lines[i])) != invert)
 
 # %% #c2764d2a
 def str_replace(
@@ -85,41 +84,47 @@ def str_replace(
 ):
     "Replace occurrence(s) of old_str with new_str"
     pat = re.compile(old_str) if use_regex else None
-    if re_filter or start_line is not None or end_line is not None:
-        lines = text.splitlines(True)
-        s,e = _norm_lines(len(lines), start_line, end_line)
-        s -= 1
-        if not re_filter: return ''.join(lines[:s]) + _str_repl(''.join(lines[s:e]), old_str, new_str, n_matches, pat, f' in lines {s+1}-{e}') + ''.join(lines[e:])
-        fpat = re.compile(re_filter)
-        matched = [i for i in range(s,e) if bool(fpat.search(lines[i])) != invert_filter]
-        if not matched: return text
-        for i in matched: lines[i] = _str_repl(lines[i], old_str, new_str, n_matches, pat, f' on line {i+1}')
-        return ''.join(lines)
-    return _str_repl(text, old_str, new_str, n_matches, pat)
+    def repl(s, label=''):
+        "Replace `old_str` (or compiled `pat`) in `s`, raising `ValueError` if absent"
+        if pat:
+            if pat.search(s): return pat.sub(new_str, s, count=n_matches or 0)
+        elif old_str in s: return s.replace(old_str, new_str, -1 if n_matches is None else n_matches)
+        raise ValueError(f"Failed to find {old_str!r}{label} in: {s[:200]!r}" + ('...' if len(s)>200 else ''))
+    if not re_filter and start_line is None and end_line is None: return repl(text)
+    lines,s,e = _edit_lines(text, start_line, end_line)
+    if re_filter:
+        for i in _matching_lines(lines, s, e, re_filter, invert_filter): lines[i] = repl(lines[i], f' on line {i+1}')
+    else: lines[s:e] = [repl(''.join(lines[s:e]), f' in lines {s+1}-{e}')]
+    return ''.join(lines)
 
 # %% #15e1f6e9
 __pyskill_params__ = {'replace_params': ('start_line', 'end_line', 'n_matches', 're_filter', 'invert_filter', 'use_regex')}
 
 # %% #e9c8cbcc
+@delegates(str_replace)
 def strs_replace(
     text:str,
     old_strs:list[str], # List of strings to find and replace
     new_strs:list[str], # List of replacement strings (must match length of old_strs)
-    start_line:int=None, # Optional 1-based start line to limit search
-    end_line:int=None, # Optional 1-based end line to limit search
-    n_matches:int=None, # Max replacements per string (None=all)
-    re_filter:str=None, # If provided, only process lines matching this regex (like g// in ex)
-    invert_filter:bool=False, # Invert the filter (like g!// in ex)
-    use_regex:bool=False, # Treat old_strs as regexes, and new_strs as `re.sub` templates?
+    **kwargs
 ):
     "Replace multiple strings simultaneously"
     if not isinstance(old_strs, list): raise ValueError(f"`old_strs` should be a list[str] but got {type(old_strs)}")
     if not isinstance(new_strs, list): raise ValueError(f"`new_strs` should be a list[str] but got {type(new_strs)}")
     if len(old_strs) != len(new_strs): raise ValueError(f"Length mismatch: {len(old_strs)} old_strs vs {len(new_strs)} new_strs")
-    for old_str,new_str in zip(old_strs, new_strs):
-        text = str_replace(text, old_str, new_str, start_line=start_line, end_line=end_line,
-            n_matches=n_matches, re_filter=re_filter, invert_filter=invert_filter, use_regex=use_regex)
+    for old_str,new_str in zip(old_strs, new_strs): text = str_replace(text, old_str, new_str, **kwargs)
     return text
+
+# %% #6ed0cbbf
+def replace_spans(text:str|bytes, edits):
+    "Apply disjoint `((start, end), replacement)` edits at slice offsets in the original string or bytes."
+    parts,pos = [],0
+    for (a,b),s in sorted(edits, key=lambda e:e[0]):
+        if not pos<=a<=b<=len(text): raise ValueError(f'Invalid or overlapping span: {a}:{b}')
+        parts.extend((text[pos:a], s))
+        pos = b
+    parts.append(text[pos:])
+    return text[:0].join(parts)
 
 # %% #1f61226a
 def replace_lines(
@@ -130,10 +135,9 @@ def replace_lines(
 ):
     "Replace line range with new content; the defaults replace the entire contents"
     if not text: return new_content
-    lines = text.splitlines(keepends=True)
-    s,e = _norm_lines(len(lines), start_line, end_line)
+    lines,s,e = _edit_lines(text, start_line, end_line)
     if new_content and not new_content.endswith('\n'): new_content += '\n'
-    lines[s-1:e] = [new_content] if new_content else []
+    lines[s:e] = [new_content] if new_content else []
     return ''.join(lines)
 
 # %% #33ba0d24
@@ -146,14 +150,10 @@ def del_lines(
 ):
     "Delete line range; deletion is destructive, so both line numbers must be given explicitly (`1, -1` for all lines)"
     if start_line is None or end_line is None: raise ValueError('del_lines requires explicit start_line and end_line')
-    lines = text.splitlines(keepends=True)
-    s,e = _norm_lines(len(lines), start_line, end_line)
+    lines,s,e = _edit_lines(text, start_line, end_line)
     if re_filter:
-        pat = re.compile(re_filter)
-        matched = {i for i in range(s-1,e) if bool(pat.search(lines[i])) != invert_filter}
-        if not matched: return text
-        lines = [l for i,l in enumerate(lines) if i not in matched]
-    else: del lines[s-1:e]
+        for i in _matching_lines(lines, s, e, re_filter, invert_filter): lines[i] = ''
+    else: del lines[s:e]
     return ''.join(lines)
 
 # %% #6274581f
@@ -188,9 +188,10 @@ class _Verbatim:
 def _counted(diff, count):
     "What `count` gives for a recorded `diff`'s added lines and for its removed lines, summed over its hunks"
     added, removed, totals = [], [], [0, 0]
-    for row in [*diff.splitlines()[2:], '---']:
-        if row != '---': (added if row[0] == '+' else removed).append(row.split('|', 2)[2])
-        else: totals, added, removed = [totals[0]+count(added), totals[1]+count(removed)], [], []
+    for row in [*diff.splitlines()[2:], '@@']:
+        if row.startswith('@@'):
+            if added or removed: totals, added, removed = [totals[0]+count(added), totals[1]+count(removed)], [], []
+        elif row[:1] in '+-': (added if row[0] == '+' else removed).append(row[1:])
     return tuple(totals)
 
 class JournalStat(_Verbatim, dict):
@@ -235,19 +236,17 @@ def record_edit(
 ):
     "Append an edit record to `EDIT_JOURNAL` (no-op if unset or lines unchanged)"
     if not (jdir := os.environ.get('EDIT_JOURNAL')): return
-    ol, nl = (s.replace('\r\n', '\n').replace('\r', '\n').splitlines() for s in (old, new))
+    ol,nl = old.splitlines(),new.splitlines()
     if ol == nl: return
-    hunks = [[*(f'-{lnhash(k+1, ol[k])}{ol[k]}' for k in range(i1, i2)), *(f'+{lnhash(k+1, nl[k])}{nl[k]}' for k in range(j1, j2))]
-        for tag, i1, i2, j1, j2 in SequenceMatcher(None, ol, nl, autojunk=False).get_opcodes() if tag != 'equal']
     p = str(Path(path).expanduser().absolute())
     lbl = f'{p}:{cell}' if cell else p
-    rows = [r for i, h in enumerate(hunks) for r in ((['---'] if i else []) + h)]
-    added, removed = sum(r[0]=='+' for h in hunks for r in h), sum(r[0]=='-' for h in hunks for r in h)
+    rows = list(unified_diff(ol, nl, lbl, lbl, n=0, lineterm=''))
+    added, removed = sum(r.startswith('+') for r in rows[2:]), sum(r.startswith('-') for r in rows[2:])
     author = os.environ.get('EDIT_AUTHOR') or 'unknown'
     name = ''.join(c if c.isascii() and (c.isalnum() or c in '._-') else '_' for c in author)
     d = Path(jdir).expanduser()
     d.mkdir(parents=True, exist_ok=True)
-    rec = dict(time=time.time(), author=author, path=p, cell=cell, added=added, removed=removed, diff='\n'.join([f'--- {lbl}', f'+++ {lbl}', *rows]))
+    rec = dict(time=time.time(), author=author, path=p, cell=cell, added=added, removed=removed, diff='\n'.join(rows))
     with open(d/f'{name}.jsonl', 'a', encoding='utf-8') as f: f.write(json.dumps(rec) + '\n')
 
 # %% #95e7799b
@@ -284,23 +283,22 @@ def view_lines(
     "View a 1-based line range of `text` with optional line numbers or exhash addresses"
     lines = text.splitlines() if isinstance(text, str) else list(text)
     if not lines: return PrettyString('')
-    if end_line is None or end_line > len(lines): end_line = len(lines)
-    if end_line < 0: end_line = len(lines)+end_line+1
+    end_line = _end_line(len(lines), end_line)
     if not (1 <= start_line <= len(lines)): return f'error: Invalid start_line {start_line}. Valid range: 1-{len(lines)}'
     fmt = (lambda i,l: lnhash(i,l)+l) if lnhashs else (lambda i,l: f'{i}: {l}') if nums else (lambda i,l: l)
     return PrettyString('\n'.join(fmt(i,l) for i,l in enumerate(lines[start_line-1:end_line], start_line)))
 
+@delegates(view_lines)
 def view_file(
     path:str, # Path to view (expands `~` if needed)
-    start_line:int=1, # Starting line to view
-    end_line:int=None, # End line (defaults to last line if None; may be past EOF, which clamps to the last line - handy when the file size is unknown)
-    nums:bool=True, # Show line numbers?
-    lnhashs:bool=False # Show exhash `lineno|hash|` addresses instead of line numbers?
+    start_line:int=1,
+    end_line:int=None,
+    **kwargs
 ):
     "Read file contents, optionally limited to 1-based line range"
     lines = Path(path).expanduser().read_text().splitlines()
     if lines and lines[0].startswith('# AUTOGENERATED!'): warn('WARNING, auto-generated incomplete artifact viewed; view the ipynb instead')
-    return view_lines(lines, start_line, end_line, nums, lnhashs)
+    return view_lines(lines, start_line, end_line, **kwargs)
 
 # %% #424d09e1
 def create_file(

@@ -25,7 +25,7 @@ from urllib.parse import urlparse, urljoin
 from .imports import *
 from .basics import *
 from .xtras import UNSET
-from .docments import ann_parts
+from .docments import ann_doc
 
 # %% #475598fa
 _pat_non_alnum = re.compile(r"[^a-zA-Z0-9]+")
@@ -57,11 +57,13 @@ def sanitized_params(ps):
     return res
 
 # %% #f44a2c97
-def _mk_param(name, required, anno=None, default=Parameter.empty):
-    "Create a function signature parameter."
-    anno = Parameter.empty if anno is None else anno
-    if default is Parameter.empty: default = Parameter.empty if required else UNSET
-    return Parameter(name, kind=Parameter.POSITIONAL_OR_KEYWORD, default=default, annotation=anno)
+def _mk_param(op, defaults, name, alias):
+    default = defaults.get(name, op.param_defaults.get(name, Parameter.empty))
+    if default is Parameter.empty and name not in op.required_params: default = UNSET
+    anno = op.param_types.get(name)
+    if doc := op.param_docs.get(name): anno = typing.Annotated[anno or typing.Any, doc]
+    if anno is None: anno = Parameter.empty
+    return Parameter(alias, kind=Parameter.POSITIONAL_OR_KEYWORD, default=default, annotation=anno)
 
 def _sort_key(o): return 0 if o.default is Parameter.empty else 1 if o.default is UNSET else 2
 
@@ -69,12 +71,7 @@ def mk_sig(op, sparams=None, defaults=None):
     "An operation signature with parameter descriptions in `Annotated`; `defaults` makes those params optional"
     if sparams is None: sparams = sanitized_params(op.params)
     defaults = defaults or {}
-    params = []
-    for pname, sname in sparams.items():
-        default = defaults.get(pname, op.param_defaults.get(pname, Parameter.empty))
-        anno = op.param_types.get(pname)
-        if doc := op.param_docs.get(pname): anno = typing.Annotated[anno or typing.Any, doc]
-        params.append(_mk_param(sname, pname in op.required_params, anno, default))
+    params = [_mk_param(op, defaults, name, alias) for name,alias in sparams.items()]
     return Signature(sorted(params, key=_sort_key))
 
 # %% #940536d9
@@ -87,20 +84,16 @@ def _op_summary(op):
     return re.sub(r"\]\((/[^)]+)\)", lambda m: f"]({urljoin(base, m[1].strip())})", s)
 
 # %% #ed62e194
-def mk_doc(op, sig, sparams):
-    "Render operation docstring with summary, docs URL, and parameter hints."
+def mk_doc(op, sig):
+    "Render the summary and docs URL from `op` and parameter details from the signature returned by `mk_sig`."
     lines = [_op_summary(op)]
     if op.docs_url: lines.append(f"\nDocs: {op.docs_url}")
     if sig.parameters:
         lines.append("\nParameters:")
-        req = set(op.required_params or [])
-        # Reverse map: sanitized → original, for looking up docs/required
-        rsparams = {v:k for k,v in sparams.items()}
         for nm,p in sig.parameters.items():
-            orig = rsparams.get(nm, nm)
-            r = f"default: {p.default!r}" if p.default not in (Parameter.empty, UNSET) else "required" if orig in req else "optional"
-            ann = '' if p.annotation is Parameter.empty else inspect.formatannotation(ann_parts(p.annotation)[0]).removeprefix('typing.')
-            desc = (op.param_docs or {}).get(orig, "")
+            r = "required" if p.default is Parameter.empty else "optional" if p.default is UNSET else f"default: {p.default!r}"
+            anno,desc = ann_doc(p.annotation)
+            ann = '' if anno is Parameter.empty else inspect.formatannotation(anno).removeprefix('typing.')
             lines.append(f"- {nm} ({ann}, {r}){': ' + desc if desc else ''}")
     return "\n".join(lines)
 
@@ -128,7 +121,8 @@ class OpGroup:
     def __dir__(self): return object.__dir__(self)
     def __allow__(self): return self.ops + list(self.subgroups.values())
 
-    def _repr_markdown_(self): return self.__doc__ + '\n\nOverview only. Read `doc(group.operation)` for parameter details and `doc(group.subgroup)` to descend.'
+    def __pyskill_doc__(self): return self.__doc__ + '\n\nOverview only. Read `doc(group.operation)` for parameter details and `doc(group.subgroup)` to descend.'
+    def _repr_markdown_(self): return self.__doc__
     __repr__ = _repr_markdown_
 
 # %% #62b12f6b

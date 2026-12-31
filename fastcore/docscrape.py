@@ -55,28 +55,21 @@ class Reader:
         else: return ''
 
     def seek_next_non_empty_line(self):
-        for l in self[self._l:]:
-            if l.strip(): break
-            else: self._l += 1
+        while not self.eof() and not self.peek().strip(): self._l += 1
 
     def eof(self): return self._l >= len(self._str)
 
     def read_to_condition(self, condition_func):
         start = self._l
-        for line in self[start:]:
-            if condition_func(line): return self[start:self._l]
-            self._l += 1
-            if self.eof(): return self[start:self._l+1]
-        return []
+        while not self.eof() and not condition_func(self.peek()): self._l += 1
+        return self[start:self._l]
 
     def read_to_next_empty_line(self):
         self.seek_next_non_empty_line()
-        def is_empty(line): return not line.strip()
-        return self.read_to_condition(is_empty)
+        return self.read_to_condition(lambda line: not line.strip())
 
     def read_to_next_unindented_line(self):
-        def is_unindented(line): return (line.strip() and (len(line.lstrip()) == len(line)))
-        return self.read_to_condition(is_unindented)
+        return self.read_to_condition(lambda line: line and not line[0].isspace())
 
     def peek(self, n=0):
         if self._l + n < len(self._str): return self[self._l + n]
@@ -106,21 +99,12 @@ class NumpyDocString(Mapping):
     param_sections: set[str] = set(PARAM_SECTIONS)
 
     def __init__(self, docstring, config=None, supported_sections = SECTIONS, supports_params = PARAM_SECTIONS):
-        
-        if supports_params is None: supports_params = set(PARAM_SECTIONS)
-        else:
-            missing = set(supports_params) - set(self.param_sections)
-            for sec in missing: self.param_sections.add(sec)
-            
-        
-        if supported_sections is None: supported_sections = set(SECTIONS)
-        else:
-            missing = set(supported_sections) - set(self.sections.keys())
-            for sec in missing: self.sections[sec] = []
-           
-        
-        docstring = textwrap.dedent(docstring).split('\n')
-        self._doc = Reader(docstring)
+        if supports_params is None: supports_params = PARAM_SECTIONS
+        else: self.param_sections.update(supports_params)
+        if supported_sections is not None:
+            for sec in set(supported_sections) - self.sections.keys(): self.sections[sec] = []
+
+        self._doc = Reader(textwrap.dedent(docstring))
         self._parsed_data = copy.deepcopy(self.sections)
         self._parse()
         
@@ -149,15 +133,6 @@ class NumpyDocString(Mapping):
             self._error_location("potentially wrong underline length... \n%s \n%s in \n%s" % (l1, l2, snip), error=False)
         return l2.startswith('-'*len(l1)) or l2.startswith('='*len(l1))
 
-    def _strip(self, doc):
-        i = 0
-        j = 0
-        for i, line in enumerate(doc):
-            if line.strip(): break
-        for j, line in enumerate(doc[::-1]):
-            if line.strip(): break
-        return doc[i:len(doc)-j]
-
     def _read_to_next_section(self):
         section = self._doc.read_to_next_empty_line()
 
@@ -173,7 +148,7 @@ class NumpyDocString(Mapping):
 
             if name.startswith('..'): yield name, data[1:]
             elif len(data) < 2: yield StopIteration
-            else: yield name, self._strip(data[2:])
+            else: yield name, strip_blank_lines(data[2:])
 
     def _parse_param_list(self, content, single_element_is_type=False):
         content = dedent_lines(content)
@@ -240,12 +215,6 @@ class NumpyDocString(Mapping):
             elif section in ('Returns', 'Yields', 'Raises', 'Warns', 'Receives'):
                 self[section] = self._parse_param_list( content, single_element_is_type=True)
             else: self[section] = content
-
-    @property
-    def _obj(self):
-        if hasattr(self, '_cls'): return self._cls
-        elif hasattr(self, '_f'): return self._f
-        return None
 
     def _error_location(self, msg, error=True):
         if error: raise ValueError(msg)

@@ -79,11 +79,13 @@ Enums show their choices as `{choice,...}`. Positional parameters show their nam
 
 Union types such as `int|str` try each type in turn, and `enum` types such as those from `str_enum` become argparse choices.
 
-`parse_cli` is the argument-handling half of a `call_parse` run. It parses `sys.argv` for `func`. It returns the positional arguments, the keyword arguments, and whether `--pdb` was passed. `call_parse` then calls `func` with them. Use `parse_cli` to write a decorator that reads arguments as `call_parse` does and runs `func` some other way. [warmpy](https://github.com/AnswerDotAI/warmpy) runs it in a warm background process.
+`parse_cli` reads `sys.argv` for a function and returns its positional arguments, keyword arguments and the `--pdb` flag. To call the function with the same error handling and exit status as `call_parse`, use `run_cli` instead. For example, [warmpy](https://github.com/AnswerDotAI/warmpy) sends the command line to a background worker and calls `run_cli` there.
 
 ## The CLI entry point
 
 `call_parse` parses `sys.argv` when you run the function's file directly with `python foo.py`, `python -m foo` or `%run foo.py`. It also parses arguments on a zero-argument call from the top-level body of a directly run file. Console-script wrappers use this form.
+
+For related commands, write a separate `@call_parse` function for each and register each under `[project.scripts]` in `pyproject.toml`. Use a common prefix followed by a hyphen, as in `ws-add` and `ws-remove`, rather than parsing subcommands. The shell completes command names after `ws-`, and each function handles only its own arguments.
 
 Calls from a notebook, REPL or another function are ordinary Python calls. This includes calls from another `call_parse` function.
 
@@ -133,7 +135,7 @@ Docs: https://fastcore.fast.ai/script.md"""
 
 # %% auto #0
 __all__ = ['store_true', 'store_false', 'bool_arg', 'anno2str', 'anno_parser', 'args_from_prog', 'set_ctx', 'parse_cli',
-           'call_parse', 'is_cli', 'CliError']
+           'run_cli', 'call_parse', 'is_cli', 'CliError']
 
 # %% #8a36db98
 import inspect,argparse,shutil,types,asyncio,importlib.metadata
@@ -162,39 +164,19 @@ def bool_arg(v):
 # %% #a78b9059
 def _bool_action(anno, action, d):
     "Resolve `bool`, `store_true`, and `store_false` annotations into `(anno, action, default, negated)`"
+    if action in ('store_true','store_false'):
+        return None, action, action=='store_false' if d is inspect.Parameter.empty else d, False
     if anno==store_true: return None, 'store_true', False, False
     if anno==store_false: return None, 'store_false', True, False
     if anno==bool and action is None: return (None, 'store_false', d, True) if d is True else (None, 'store_true', False, False)
     return anno, action, d, False
 
-def _flag_names(k, opt, negated=False):
-    "CLI flag name(s) and optional argparse `dest` for parameter `k`"
-    name = f'no-{k}' if negated else k
-    if not opt: return name, None
-    name = name.replace('_', '-')
+def _flag_names(k, negated=False):
+    "CLI spellings of the option named `k`."
+    name = k.lower().replace('_', '-')
+    long = f'--no-{name}' if negated else f'--{name}'
     short = first(c for c in k if c.isupper())
-    if short is None: return f'--{name}', (k if negated else None)
-    return (f'-{short.lower()}', f'--{name.lower()}'), k
-
-# %% #6785a783
-def _arg_kw(k, anno, doc, default, extra, mv=None):
-    "CLI arg name and `add_argument` kwargs for param `k`"
-    extra = dict(extra)
-    action,d = extra.get('action'),extra.pop('default', default)
-    opt = extra.pop('opt', None)
-    anno,action,d,negated = _bool_action(anno, action, d)
-    if action=='version': return f'--{k.replace("_", "-")}', {'help':doc or '', **({'version': d} if d is not inspect.Parameter.empty else {}), **extra}
-    kw = dict(action=action) if action and 'action' not in extra else {}
-    if anno is not None:
-        kw['type'] = anno
-        if isinstance(anno,type) and issubclass(anno,enum.Enum): kw['choices'] = list(anno)
-    if d is not inspect.Parameter.empty and d is not None: kw['default'] = d
-    if opt is None: opt = d is not inspect.Parameter.empty
-    if mv and opt and 'type' in kw and 'choices' not in kw and 'choices' not in extra: kw['metavar'] = f'({mv})'
-    dshow = repr(d) if isinstance(d,str) and not d.strip() else d
-    kw['help'] = (doc or '') + (f" (default: {dshow})" if 'default' in kw else '')
-    name,dest = _flag_names(k, opt, negated)
-    return name, {**kw, **({'dest': dest} if dest else {}), **extra}
+    return (f'-{short.lower()}', long) if short else (long,)
 
 # %% #cceb4486
 class _HelpFormatter(argparse.HelpFormatter):
@@ -206,17 +188,17 @@ class _HelpFormatter(argparse.HelpFormatter):
 # %% #2259c093
 def _is_union(t): return get_origin(t) in (Union, types.UnionType)
 
-def _union_parser(types):
-    "Return a parser that tries each type in sequence"
+def _arg_type(anno):
+    "CLI converter for a single type or a union"
+    if not _is_union(anno): return anno
+    types = get_args(anno)
     def _parse(v):
         for t in types:
             if t is type(None): continue
             try: return t(v)
-            except: pass
+            except Exception: pass
         raise ValueError(f"Could not parse {v!r} as any of {types}")
     return _parse
-
-def _union_type(t): return _union_parser(get_args(t)) if _is_union(t) else None
 
 # %% #e7d31e68
 def anno2str(t):
@@ -237,19 +219,48 @@ def _pkg_version(func):
     if pkg=='__main__': return None
     ver = getattr(sys.modules.get(pkg), '__version__', None)
     if ver is None:
-        try: ver = importlib.metadata.version(pkg)
+        eps = importlib.metadata.entry_points(group='console_scripts')
+        dist = next((e.dist for e in eps if e.module==func.__module__ and e.attr==func.__name__), None)
+        try: ver = dist.version if dist else importlib.metadata.version(pkg)
         except importlib.metadata.PackageNotFoundError: return None
     return f'{pkg} {ver}'
 
 # %% #a65e82fc
-def _pos_extra(k, v, anno, pos, extra):
-    "Extra argparse options for variadic or `pos`-listed parameters"
+def _arg_meta(k, v, pos):
+    "Parameter type and argparse overrides from `Annotated`, `*args` and `pos`"
+    anno,meta = ann_parts(v.anno)
+    extra = next((o.copy() for o in meta if isinstance(o,dict)), {})
     is_var = v.kind is inspect.Parameter.VAR_POSITIONAL
-    if not (is_var or (pos and k in pos)): return extra
-    if anno in (bool, store_true, store_false):
-        raise ValueError(f"{'variadic' if is_var else 'positional'} param {k!r} can't be a bool: a flag takes no value")
-    base = {'opt': False, 'nargs': '*'} if is_var else {'opt': False, **({'nargs': '?'} if v.default is not inspect.Parameter.empty else {})}
-    return merge(base, extra)
+    if is_var or (pos and k in pos):
+        if anno in (bool, store_true, store_false):
+            raise ValueError(f"{'variadic' if is_var else 'positional'} param {k!r} can't be a bool: a flag takes no value")
+        extra.setdefault('opt', False)
+        if is_var: extra.setdefault('nargs', '*')
+        elif v.default is not inspect.Parameter.empty: extra.setdefault('nargs', '?')
+    return anno,extra
+
+# %% #6785a783
+def _arg_kw(k, v, pos):
+    "CLI name and `add_argument` kwargs for one docment"
+    anno,extra = _arg_meta(k, v, pos)
+    kw = dict(help=v.docment or '')
+    anno,action,d,negated = _bool_action(anno, extra.get('action'), extra.pop('default', v.default))
+    has_default = d is not inspect.Parameter.empty
+    opt = extra.pop('opt', has_default)
+    if action=='version':
+        if has_default: kw['version'] = d
+        return (f'--{k.replace("_", "-")}',), kw | extra
+    if action: kw['action'] = action
+    if anno is not None:
+        kw['type'] = _arg_type(anno)
+        if isinstance(anno,type) and issubclass(anno,enum.Enum): kw['choices'] = list(anno)
+        elif opt and 'choices' not in extra: kw['metavar'] = f'({anno2str(anno)})'
+    if has_default and d is not None:
+        kw['default'] = d
+        dshow = repr(d) if isinstance(d,str) and not d.strip() else d
+        kw['help'] += f" (default: {dshow})"
+    if not opt: return (k,), kw | extra
+    return _flag_names(k, negated), dict(dest=k) | kw | extra
 
 # %% #5e5bea67
 def anno_parser(func, prog:str=None, pos:list=None):
@@ -257,13 +268,8 @@ def anno_parser(func, prog:str=None, pos:list=None):
     p = argparse.ArgumentParser(description=func.__doc__, prog=prog, formatter_class=_HelpFormatter, epilog=_pkg_version(func))
     for k,v in docments(func, full=True, returns=False, eval_str=True).items():
         if v.kind is inspect.Parameter.VAR_KEYWORD: continue
-        anno,meta = ann_parts(v.anno)
-        extra = next((o for o in meta if isinstance(o,dict)), {})
-        extra = _pos_extra(k, v, anno, pos, extra)
-        mv = anno2str(anno)
-        anno = _union_type(anno) or anno
-        name,kw = _arg_kw(k, anno, v.docment, v.default, extra, mv)
-        p.add_argument(*tuplify(name), **kw)
+        names,kw = _arg_kw(k, v, pos)
+        p.add_argument(*names, **kw)
     p.add_argument("--pdb", help=argparse.SUPPRESS, action='store_true')
     p.add_argument("--xtra", help=argparse.SUPPRESS, type=str)
     return p
@@ -280,7 +286,7 @@ def args_from_prog(func, prog):
         t,meta = ann_parts(annos.get(k))
         extra = next((o for o in meta if isinstance(o,dict)), {})
         if t in (bool, bool_arg, store_true, store_false) or extra.get('action') in ('store_true','store_false'): t = str2bool
-        if t: args[k] = t(v)
+        if t: args[k] = _arg_type(t)(v)
     return args
 
 # %% #42c8e85f
@@ -326,7 +332,7 @@ def parse_cli(func, nested=False, pos:list=None):
 # %% #dee5e259
 _cli_func = ContextVar('_cli_func', default=None)
 
-def _run_cli(func, nested, pos=None):
+def run_cli(func, nested=False, pos:list=None):
     "Call `func` with the arguments `parse_cli` reads from `sys.argv`"
     with set_ctx(_cli_func, func):
         pargs,args,pdb = parse_cli(func, nested, pos)
@@ -344,13 +350,13 @@ def call_parse(func=None, nested=False, pos:list=None):
     @wraps(func)
     def _f(*args, **kwargs):
         if args or kwargs or _cli_func.get() is not None: return func(*args, **kwargs)
-        if _is_script_run(inspect.currentframe().f_back): return _run_cli(func, nested, pos)
+        if _is_script_run(inspect.currentframe().f_back): return run_cli(func, nested, pos)
         with set_ctx(_cli_func, False): return func(*args, **kwargs)
 
     frame = inspect.currentframe().f_back
     if _is_script_run(frame):
         frame.f_globals[func.__name__] = _f
-        return _run_cli(func, nested, pos)
+        return run_cli(func, nested, pos)
     else: return _f
 
 # %% #f4961093

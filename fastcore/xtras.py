@@ -1054,13 +1054,19 @@ def compile_exec_eval(
     compiler=compile, # Callable taking an AST, filename and mode
     filename='<string>', # Source label for tracebacks
 ):
-    "Compile a block into `run(g, l=None)`, which runs its statements and returns the final expression, if any."
+    "Compile a block into `run(g, l=None)`, which runs its statements and returns the final expression, if any. With top-level `await`, `run` is async."
     expr = None
     if tree.body and isinstance(tree.body[-1], ast.Expr):
         expr = ast.Expression(tree.body[-1].value)
         tree = ast.Module(tree.body[:-1], tree.type_ignores)
     code = compiler(tree, filename, 'exec') if tree.body else None
     value = compiler(expr, filename, 'eval') if expr else None
+    if any(c and c.co_flags & inspect.CO_COROUTINE for c in (code,value)):
+        from fastcore.aio import maybe_await
+        async def arun(g,l=None):
+            if code: await maybe_await(eval(code, g, l))
+            if value: return await maybe_await(eval(value, g, l))
+        return arun
     def run(g,l=None):
         if code: exec(code, g, l)
         if value: return eval(value, g, l)

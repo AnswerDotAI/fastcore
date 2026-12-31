@@ -50,22 +50,43 @@ def running_loop():
 # %% #ac2bc26d
 _loop,_loop_lock = None,threading.Lock()
 
+def _run_loop(loop, ready, err):
+    try:
+        loop.call_soon(ready.set)
+        loop.run_forever()
+    except BaseException as e:
+        err.append(e)
+        ready.set()
+
+def _start_loop():
+    import asyncio
+    loop, ready, err = asyncio.new_event_loop(), threading.Event(), []
+    try:
+        threading.Thread(target=_run_loop, args=(loop, ready, err), daemon=True, name='run_sync').start()
+        ready.wait()
+        if err: raise err[0]
+    except BaseException:
+        with suppress(RuntimeError): loop.close()
+        raise
+    return loop
+
 def _get_loop():
     global _loop
-    import asyncio
+    if _loop is not None: return _loop
     with _loop_lock:
-        if _loop is None:
-            _loop = asyncio.new_event_loop()
-            threading.Thread(target=_loop.run_forever, daemon=True, name='run_sync').start()
+        if _loop is None: _loop = _start_loop()
     return _loop
 
+# %% #e8ee2c83
 def run_sync(coro):
     "Run coroutine `coro` to completion from sync code and return its result"
     import asyncio
-    loop = _get_loop()
-    if running_loop() is loop:
+    try:
+        loop = _get_loop()
+        if running_loop() is loop: raise RuntimeError('run_sync called from its own event loop; use `await` instead')
+    except BaseException:
         coro.close()
-        raise RuntimeError('run_sync called from its own event loop; use `await` instead')
+        raise
     fut = asyncio.run_coroutine_threadsafe(coro, loop)
     try: return fut.result()
     except KeyboardInterrupt:
@@ -78,7 +99,8 @@ def iter_sync(agen):
     try:
         while True: yield run_sync(anext(agen))
     except StopAsyncIteration: pass
-    finally: run_sync(agen.aclose())
+    finally:
+        if _loop is not None and running_loop() is not _loop: run_sync(agen.aclose())
 
 # %% #e2a3ba49
 @contextmanager

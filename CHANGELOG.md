@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.49
+
+### New Features
+
+- Harden `run_sync` loop startup, add `quote_ident`, and support top-level `await` in `compile_exec_eval` ([#1041](https://github.com/AnswerDotAI/fastcore/pull/1041)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.48
 
 ### Breaking Changes

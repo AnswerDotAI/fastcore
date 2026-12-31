@@ -241,7 +241,7 @@ def start_server(port, host=None, dgram=False, reuse_addr=True, n_queue=None):
     try:
         if reuse_addr and family==socket.AF_INET: s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind(addr)
-        s.listen(*listen_args)
+        if typ==socket.SOCK_STREAM: s.listen(*listen_args)
     except BaseException:
         s.close()
         raise

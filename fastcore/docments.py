@@ -20,9 +20,9 @@ Docs: https://fastcore.fast.ai/docments.md"""
 
 # %% auto #0
 __all__ = ['empty', 'docstring', 'parse_docstring', 'isdataclass', 'get_dataclass_source', 'get_source', 'get_name', 'qual_name',
-           'ann_parts', 'docments', 'sig_source', 'extract_docstrings', 'DocmentTbl', 'DocmentList', 'format_params',
-           'format_signature', 'DocmentText', 'sig2str', 'can_render', 'ShowDocRenderer', 'split_first_para',
-           'MarkdownRenderer']
+           'ann_parts', 'ann_doc', 'docments', 'sig_source', 'extract_docstrings', 'DocmentTbl', 'DocmentList',
+           'format_params', 'format_signature', 'DocmentText', 'sig2str', 'property_func', 'doc_target', 'can_render',
+           'ShowDocRenderer', 'split_first_para', 'MarkdownRenderer']
 
 # %% #4c662acc
 import re,ast,inspect,linecache
@@ -96,11 +96,6 @@ def get_source(s):
     return src if _defines(src, f) else _relocated_source(f)
 
 # %% #40e3f274
-def _get_property_name(p):
-    "Get the name of property `p`"
-    if hasattr(p, 'fget'): return p.fget.func.__qualname__ if hasattr(p.fget, 'func') else p.fget.__qualname__
-    else: return next(iter(re.findall(r'\'(.*)\'', str(p)))).split('.')[-1]
-
 def get_name(obj):
     "Get the name of `obj`"
     if isinstance(obj, partial):
@@ -110,7 +105,7 @@ def get_name(obj):
     if hasattr(obj, '__name__'):       return obj.__name__
     elif getattr(obj, '_name', False): return obj._name
     elif hasattr(obj,'__origin__'):    return str(obj.__origin__).split('.')[-1]
-    elif type(obj)==property:          return _get_property_name(obj)
+    elif type(obj)==property:          return getattr(obj.fget, 'func', obj.fget).__qualname__
     elif callable(obj):                return type(obj).__name__
     else:                              return str(obj).split('.')[-1]
 
@@ -207,12 +202,16 @@ def ann_parts(anno):
     t = None if args[0] is type(None) else args[0]
     return t, args[1:]
 
+def ann_doc(anno):
+    "The underlying type and first string in `Annotated` metadata, or `None` for a missing description."
+    t,meta = ann_parts(anno)
+    return t,first(o for o in meta if isinstance(o, str))
+
 # %% #1b4d817c
 def _merge_docs(s, sig, comments, returns):
     def description(name, anno):
-        doc = comments.get(name)
-        if doc is not None: return doc
-        return first(o for o in ann_parts(anno)[1] if isinstance(o, str))
+        if (doc := comments.get(name)) is not None: return doc
+        return ann_doc(anno)[1]
     docs = AttrDict({k:description(k, p.annotation) for k,p in sig.parameters.items()})
     if returns: docs['return'] = description('return', sig.return_annotation)
     if all(docs.values()): return docs
@@ -486,19 +485,25 @@ def _docstring(sym, dm):
     return '\n\n'.join(s.strip() for s in res if s.strip())
 
 # %% #21ebcfcb
-def _unwrap_sym(sym):
+def property_func(sym):
+    "The accessor of a property or cached property, or `None` for other objects."
+    if isinstance(sym, property): return sym.fget or sym.fset
+    if isinstance(sym, functools.cached_property): return sym.func
+
+def doc_target(sym):
+    "Unwrap properties and decorators for documentation, respecting an explicit `__signature__`."
     if not hasattr(sym, '__signature__'): sym = getattr(sym, '__wrapped__', sym)
-    return (sym.fget or sym.fset or sym) if isinstance(sym, property) else sym
+    return property_func(sym) or sym
 
 def can_render(sym):
     "Check if `sym` has a renderable signature"
-    return display_signature(_unwrap_sym(sym)) is not None
+    return display_signature(doc_target(sym)) is not None
 
 # %% #9de89cb6
 class ShowDocRenderer:
     def __init__(self, sym, name:str|None=None, title_level:int=3, maxline:int=110):
         "Show documentation for `sym`"
-        sym = _unwrap_sym(sym)
+        sym = doc_target(sym)
         store_attr()
         nm = qual_name(sym)
         module = getattr(sym, '__module__', None)

@@ -49,13 +49,6 @@ def has_deco(node:Union[ast.FunctionDef,ast.AsyncFunctionDef], name:str)->bool:
     "Check if a function node `node` has a decorator named `name`"
     return any(decor_id(d)==name for d in getattr(node, 'decorator_list', []))
 
-# %% #8721e51d-858e-4f4c-9de7-db7ce8c48ff9
-def _clean_patched_node(node):
-    "Clean the patched node in-place."
-    # When moving a patched node to its parent, we no longer need the patch decorator and parent annotation.
-    node.decorator_list = [deco for deco in node.decorator_list if decor_id(deco) != "patch"]
-    node.args.args[0].annotation = None
-
 # %% #7f34cb57-c780-44a3-b7e8-99d763e51211
 def _add_patched_node_to_parent(node, parent):
     for i,child in enumerate(parent.body):
@@ -82,19 +75,27 @@ def _body_ellip(n: ast.AST):
     n.body[stidx:] = [ast.Expr(ast.Constant(...))]
 
 # %% #741c3d0b
-def _update_func(node, sym):
-    "Replace the parameter list of the source code of a function `f` with a different signature, replace its body with `...`, and remove any `'delegates'` decorators."
-    # sym_args contains the complete set of node args including any delegates kwargs.
-    # when adding the delegates kwargs any annotation with a user-defined type is given a fully qualified name (e.g. mod.submod.func).
-    # unfortunately the fully qualified names don't match the import statements in the node tree.
-    # this can break downstream applications such as "jump to definition" in IDEs.
-    # to resolve this issue we replace the annotations of user-defined types with the original annotations.
-    sym_args = ast_args(sym)
-    node_args = {arg.arg: arg.annotation for arg in node.args.args + node.args.kwonlyargs}
-    for arg in sym_args.args + sym_args.kwonlyargs: arg.annotation = node_args.get(arg.arg, arg.annotation)
-    node.args = sym_args
+def _stub_function(node, scope, targets):
+    "Replace the body with an ellipsis and expand any delegated parameters."
     _body_ellip(node)
+    if not has_deco(node, 'delegates'): return
+    owner = getattr(scope, targets[0]) if targets else scope
+    args = ast_args(getattr(owner, node.name))
+    # Runtime signatures can qualify a type name differently from its import in the source.
+    annotations = {a.arg:a.annotation for a in node.args.args + node.args.kwonlyargs}
+    for a in args.args + args.kwonlyargs: a.annotation = annotations.get(a.arg, a.annotation)
+    node.args = args
     node.decorator_list = [d for d in node.decorator_list if decor_id(d) != 'delegates']
+
+# %% #8721e51d-858e-4f4c-9de7-db7ce8c48ff9
+def _move_patch(node, targets, classes):
+    "Move a patch into each target class defined earlier in this module."
+    parents = [classes[t] for t in targets if t in classes]
+    if not parents or not has_deco(node, 'patch'): return False
+    node.decorator_list = [d for d in node.decorator_list if decor_id(d) != 'patch']
+    node.args.args[0].annotation = None
+    for parent in parents: _add_patched_node_to_parent(node, parent)
+    return True
 
 # %% #689de555-af4a-4abd-ac6c-2296c2ca3a24
 def _proc_tree(tree, mod):
@@ -106,15 +107,8 @@ def _proc_tree(tree, mod):
             if isinstance(tree, ast.Module): classes[node.name] = classes[f'{mod.__name__}.{node.name}'] = node
         elif isinstance(node, functypes):
             targets = patch_targets(node)
-            if has_deco(node, 'delegates'):
-                owner = getattr(mod, targets[0]) if targets else mod
-                _update_func(node, getattr(owner, node.name))
-            else: _body_ellip(node)
-            parents = [classes[t] for t in targets if t in classes]
-            if parents and has_deco(node, 'patch'):
-                _clean_patched_node(node)
-                for parent in parents: _add_patched_node_to_parent(node, parent)
-                continue
+            _stub_function(node, mod, targets)
+            if _move_patch(node, targets, classes): continue
         body.append(node)
     tree.body = body
 

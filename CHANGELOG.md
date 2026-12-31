@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 2.3.48
+
+### Breaking Changes
+
+- Simplify parallel execution, filesystem traversal and cache policies ([#1040](https://github.com/AnswerDotAI/fastcore/pull/1040)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 2.3.47
 
 ### New Features

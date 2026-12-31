@@ -25,7 +25,7 @@ from urllib.parse import urlparse, urljoin
 from .imports import *
 from .basics import *
 from .xtras import UNSET
-from .docments import ann_parts
+from .docments import ann_doc
 
 # %% #475598fa
 _pat_non_alnum = re.compile(r"[^a-zA-Z0-9]+")
@@ -92,9 +92,8 @@ def mk_doc(op, sig):
         lines.append("\nParameters:")
         for nm,p in sig.parameters.items():
             r = "required" if p.default is Parameter.empty else "optional" if p.default is UNSET else f"default: {p.default!r}"
-            anno,meta = ann_parts(p.annotation)
+            anno,desc = ann_doc(p.annotation)
             ann = '' if anno is Parameter.empty else inspect.formatannotation(anno).removeprefix('typing.')
-            desc = first(o for o in meta if isinstance(o,str))
             lines.append(f"- {nm} ({ann}, {r}){': ' + desc if desc else ''}")
     return "\n".join(lines)
 

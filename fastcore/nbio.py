@@ -14,14 +14,14 @@ Docs: https://fastcore.fast.ai/nbio.md"""
 __all__ = ['langs', 'cell_insert_line', 'cell_str_replace', 'cell_strs_replace', 'cell_replace_lines', 'cell_del_lines',
            'cell_ast_replace', 'CellEdit', 'IMG_MIMES', 'MAXLEN', 'jupyter_json_default', 'nb_lang', 'NbCell',
            'dict2nb', 'read_nb', 'mk_cell', 'new_nb', 'cell_frontmatter', 'md_frontmatter', 'nb_frontmatter',
-           'frontmatter_cells', 'first_code_ln', 'dir_tag', 'partition_directives', 'directives', 'nb2dict', 'nb2str',
-           'record_nb_edit', 'write_nb', 'find_id', 'Notebook', 'view_cell', 'cell_edit', 'diff_cells', 'validate_cell',
-           'validate_nb', 'repair_cell', 'repair_nb', 'repair_cell_ids', 'preferred_out', 'join_out', 'mk_stream',
-           'mk_error', 'mk_result', 'mk_display', 'concat_streams', 'preferred_msg_out', 'render_output',
-           'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'insert_idx', 'move_items',
-           'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells', 'deep_merge',
-           'update_cell', 'is_export_call', 'fm_default_eval', 'does_cell_eval', 'select_cells', 'run_cell', 'msg2out',
-           'apply_out_msg', 'msgs2outs']
+           'frontmatter_cells', 'first_code_ln', 'dir_tag', 'partition_directives', 'directives', 'cells2dict',
+           'nb2dict', 'nb2str', 'record_nb_edit', 'write_nb', 'find_id', 'Notebook', 'view_cell', 'cell_edit',
+           'diff_cells', 'validate_cell', 'validate_nb', 'repair_cell', 'repair_nb', 'repair_cell_ids', 'preferred_out',
+           'join_out', 'mk_stream', 'mk_error', 'mk_result', 'mk_display', 'concat_streams', 'preferred_msg_out',
+           'render_output', 'render_outputs', 'render_text', 'item2xml', 'cell2xml', 'cells2xml', 'insert_idx',
+           'move_items', 'prev_line', 'CellRow', 'CellRows', 'summary_nb', 'Found', 'FoundCells', 'find_cells',
+           'deep_merge', 'update_cell', 'is_export_call', 'fm_default_eval', 'does_cell_eval', 'select_cells',
+           'run_cell', 'msg2out', 'apply_out_msg', 'msgs2outs']
 
 # %% #954ca1aa
 from .basics import *
@@ -88,7 +88,7 @@ class NbCell(AttrDict):
         super().__init__(cell)
         self.idx_ = idx
         self.lang_ = nested_attr(self, 'metadata.language', lang)
-        if 'id' not in self: self.id = rtoken_hex(4)
+        if 'id' not in self: self.id = self.generated_id_ = rtoken_hex(4)
         if 'source' in self: self.set_source(self.source)
         _rejoin_cell(self)
 
@@ -154,9 +154,9 @@ def mk_cell(
 
 # %% #e7af3290
 def new_nb(cells=None, meta=None, nbformat=4, nbformat_minor=5):
-    "Returns an empty new notebook"
+    "Create a notebook from cell dictionaries or code strings."
     cells = [o if isinstance(o,dict) else mk_cell(o) for o in cells or []]
-    return dict2nb(cells=cells or [],metadata=meta or {},nbformat=nbformat,nbformat_minor=nbformat_minor)
+    return dict2nb(cells=cells, metadata=meta or {}, nbformat=nbformat, nbformat_minor=nbformat_minor)
 
 # %% #af62e5ef
 def cell_frontmatter(s:str, strvals:bool=False):
@@ -333,11 +333,15 @@ def _split_cell(c):
             else o for o in c['outputs']]
     return c
 
-def nb2dict(d, k=None):
-    "Convert a notebook or cell to a plain dict. Pass `k='cells'` for a list of cells with multiline text split into lines."
-    if isinstance(d, list): return [nb2dict(_split_cell(c) if k=='cells' else c) for c in d]
+def cells2dict(cells):
+    "Convert cells to a list of plain dictionaries with multiline text split for notebook files."
+    return [nb2dict(_split_cell(c)) for c in cells]
+
+def nb2dict(d):
+    "Convert a notebook to its on-disk dictionary, or cells to plain dictionaries without splitting text."
+    if isinstance(d, list): return [nb2dict(c) for c in d]
     if not isinstance(d, dict): return d
-    return {k:nb2dict(v,k) if k=='cells' else obj2dict(v) for k,v in d.items() if not k.endswith('_')}
+    return {k:cells2dict(v) if k=='cells' else obj2dict(v) for k,v in d.items() if not k.endswith('_')}
 
 # %% #21ffe533
 def nb2str(nb):
@@ -1033,7 +1037,7 @@ def _msg_type(msg): return msg.get('msg_type') or msg['header']['msg_type']
 
 def _msg_output(mt, c):
     "Convert message content to a notebook output, or return None for non-output messages."
-    if mt=='stream': return mk_stream(c['name'], c['text'])
+    if mt=='stream': return mk_stream(c['name'], join_out(c['text']))
     if mt=='error': return dict(output_type=mt, ename=c['ename'], evalue=c['evalue'], traceback=c['traceback'])
     if mt in ('display_data', 'execute_result'):
         out = dict(output_type=mt, metadata=c.get('metadata') or {}, data=c['data'])
@@ -1069,8 +1073,7 @@ def apply_out_msg(
     if mt=='stream' and outputs:
         prev = outputs[-1]
         if prev.get('output_type')=='stream' and prev.get('name')==out['name']:
-            txt = join_out(prev['text']) + join_out(out['text'])
-            out = dict(prev, text=txt.splitlines(True) if isinstance(prev['text'], list) else txt)
+            out = dict(prev, text=join_out(prev['text']) + out['text'])
             replace_at = (-1,)
     if trunc: out = trunc(out)
     if did := nested_idx(c, 'transient', 'display_id'):

@@ -241,15 +241,14 @@ def exec_local(code, var_name):
     return loc[var_name]
 
 # %% #20506f20
-def _risinstance(types, obj):
-    if any(isinstance(t,str) for t in types): return any(t.__name__ in types for t in type(obj).__mro__)
-    return isinstance(obj, types)
+def _risinstance(check, types, obj): return check(obj, types)
 
 def risinstance(types, obj=None):
     "Curried `isinstance` but with args reversed"
     types = tuplify(types)
-    if obj is None: return partial(_risinstance,types)
-    return _risinstance(types, obj)
+    check = isinstance_str if any_is_instance(str, *types) else isinstance
+    if obj is None: return partial(_risinstance, check, types)
+    return check(obj, types)
 
 # %% #62ef5af9
 def ver2tuple(v:str)->tuple: return tuple(int(o or 0) for o in re.search(r'(\d+)(?:\.(\d+))?(?:\.(\d+))?', v).groups())
@@ -440,28 +439,29 @@ def union2tuple(t):
     return t
 
 # %% #c14e9987
-def argnames(f, frame=False):
+def argnames(f):
     "Names of arguments to function or frame `f`"
-    code = getattr(f, 'f_code' if frame else '__code__')
+    code = f.f_code if inspect.isframe(f) else f.__code__
     return code.co_varnames[:code.co_argcount+code.co_kwonlyargcount]
 
 # %% #a0793b9e
+def _annotated(f, convert, defaults=False):
+    sig,anno = signature(f),annotations(f)
+    params = [(k,anno[k]) for k,p in sig.parameters.items() if k in anno and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+    ret = anno.get('return')
+    @wraps(f)
+    def _inner(*args, **kwargs):
+        bound = sig.bind(*args, **kwargs)
+        if defaults: bound.apply_defaults()
+        for k,t in params:
+            if k in bound.arguments: bound.arguments[k] = convert(k, bound.arguments[k], t)
+        res = f(*bound.args, **bound.kwargs)
+        return convert('return', res, ret) if ret is not None else res
+    return _inner
+
 def with_cast(f):
     "Decorator which uses any parameter annotations as preprocessing functions"
-    anno,params = annotations(f),argnames(f)
-    c_out = ifnone(anno.get('return'), noop)
-    defaults = dict(zip(reversed(params), reversed(f.__defaults__ or {})))
-    @functools.wraps(f)
-    def _inner(*args, **kwargs):
-        args = list(args)
-        for i,v in enumerate(params):
-            if v in anno:
-                c = anno[v]
-                if v in kwargs: kwargs[v] = c(kwargs[v])
-                elif i<len(args): args[i] = c(args[i])
-                elif v in defaults: kwargs[v] = c(defaults[v])
-        return c_out(f(*args, **kwargs))
-    return _inner
+    return _annotated(f, lambda k,v,t: t(v), defaults=True)
 
 # %% #5cd34c5e
 def _store_attr(self, anno, **attrs):
@@ -474,7 +474,7 @@ def _store_attr(self, anno, **attrs):
 def store_attr(names=None, self=None, but='', cast=False, **attrs):
     "Store params named in comma-separated `names` from calling context into attrs in `self`"
     fr = sys._getframe(1)
-    args,loc = argnames(fr, True),fr.f_locals
+    args,loc = argnames(fr),fr.f_locals
     if self: args = ('self', *args)
     else: self = loc[args[0]]
     anno = annotations(self) if cast else {}
@@ -1204,11 +1204,6 @@ def copy_func(f):
     fn.__annotations__ = f.__annotations__.copy()
     return fn
 
-# %% #fbae696c
-class _clsmethod:
-    def __init__(self, f): self.f = f
-    def __get__(self, _, f_cls): return MethodType(self.f, f_cls)
-
 # %% #3f2733ef
 def _copy_method(f, cls, name):
     method = copy_func(f)
@@ -1221,7 +1216,7 @@ def patch_to(cls, as_prop=False, cls_method=False, set_prop=False, static_method
     if glb is None: glb = sys._getframe(1).f_globals
 
     def _bind(c, name, f):
-        if cls_method: return _clsmethod(f)
+        if cls_method: return classmethod(f)
         if static_method: return staticmethod(f)
         if set_prop: return getattr(c, name).setter(f)
         if as_prop: return property(f)
@@ -1448,21 +1443,8 @@ def _cast_val(name, val, anno, cast):
 # %% #b6e95d68
 def typed(_func=None, *, cast=False):
     "Decorator to check param and return types at runtime, with optional casting"
-    def decorator(f):
-        names = f.__code__.co_varnames
-        anno = annotations(f)
-        ret = anno.pop('return', None)
-        def _f(*args, **kwargs):
-            if anno:
-                kw = {**kwargs}
-                for i,arg in enumerate(args): kw[names[i]] = arg
-                for k,v in kw.items():
-                    if k in anno: kw[k] = _cast_val(k, v, anno[k], cast)
-                res = f(**kw)
-            else: res = f(*args, **kwargs)
-            return _cast_val('return', res, ret, cast) if ret is not None else res
-        return functools.update_wrapper(_f, f)
-    return decorator if _func is None else decorator(_func)
+    if _func is None: return partial(typed, cast=cast)
+    return _annotated(_func, partial(_cast_val, cast=cast))
 
 # %% #da5f81a2
 def exec_new(code):

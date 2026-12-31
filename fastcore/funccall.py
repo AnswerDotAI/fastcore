@@ -162,16 +162,10 @@ def mk_ns(fs):
 
 # %% #6ef23838
 def _ann_outer(ann, types):
-    "Find the outer annotation type if it matches `types`, including inside unions"
-    if (origin := get_origin(ann)) in (Union, UnionType): return first(o for a in get_args(ann) if (o := _ann_outer(a, types)))
+    "Does the annotation match `types`, either directly or in a union?"
+    if (origin := get_origin(ann)) in (Union, UnionType): return any(_ann_outer(a, types) for a in get_args(ann))
     origin = origin or ann
-    return origin if isinstance(origin, type) and issubclass(origin, types) else None
-
-def _allows_str(ann):
-    "Whether annotation accepts strings directly"
-    if ann is str or (isinstance(ann, type) and issubclass(ann, str)): return True
-    if get_origin(ann) in (Union, UnionType): return any(_allows_str(a) for a in get_args(ann))
-    return False
+    return isinstance(origin, type) and issubclass(origin, types)
 
 # %% #8c886183
 def coerce_inputs(func, inputs):
@@ -184,12 +178,12 @@ def coerce_inputs(func, inputs):
         if ann in custom_types:
             res[k] = ann(v)
             continue
-        cont, arr = _ann_outer(ann, (dict,list,tuple,set)), _ann_outer(ann, (list,tuple,set))
-        if cont and isinstance(v, str) and not _allows_str(ann):
+        arr = _ann_outer(ann, (list,tuple,set))
+        if isinstance(v, str) and (arr or _ann_outer(ann, dict)) and not _ann_outer(ann, str):
             try: v = ast.literal_eval(v)
             except Exception: pass
+            if arr and isinstance(v, str): v = [v]
         if arr and v == {}: v = []
-        elif arr and isinstance(v, str) and not _allows_str(ann): v = [v]
         res[k] = ann(**v) if isinstance(v, dict) and callable(ann) else v
     return res
 

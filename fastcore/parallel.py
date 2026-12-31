@@ -35,16 +35,13 @@ def threaded(
     daemon=False   # Use daemon mode?
 ): # Wrapped `f`, returning on call the Process or Thread created, which will have `result` attr injected in once complete
     "Run `f` in a `Thread` (or `Process` if `process=True`), and returns it"
-    def g(_obj_td, *args, **kwargs):
-        res = f(*args, **kwargs)
-        _obj_td.result = res
     @wraps(f)
     def _f(*args, **kwargs):
-        res = (get_context('fork').Process if process else Thread)(target=g, args=args, kwargs=kwargs)
-        res._args = (res,)+res._args
-        if daemon: res.daemon = True
-        res.start()
-        return res
+        def run(): worker.result = f(*args, **kwargs)
+        worker = (get_context('fork').Process if process else Thread)(target=run)
+        if daemon: worker.daemon = True
+        worker.start()
+        return worker
     return _f
 
 # %% #dbccb558
@@ -181,17 +178,17 @@ def _add_one(x, a=1):
     return x+a
 
 # %% #9a6e2f26
-def _report_exc(t, on_err=None, skip=None):
-    "Pass finished task `t`'s exception to `on_err`, or print its traceback; nothing if `t` was cancelled, succeeded, or raised `skip`"
+def _report_exc(t, on_err=None):
+    "Pass finished task `t`'s exception to `on_err`, or print its traceback; nothing if `t` was cancelled or succeeded"
     import traceback
-    if t.cancelled() or (exc := t.exception()) is None or exc is skip: return
+    if t.cancelled() or (exc := t.exception()) is None: return
     if on_err: on_err(exc)
     else: traceback.print_exception(exc)
 
 # %% #812ee819
 # chkstyle: ignore
 async def parallel_async_gen(f, items, *args, n_workers=16, pause=0,
-    timeout=None, return_exceptions=False, cancel_on_exit=True, **kwargs):
+    timeout=None, return_exceptions=False, **kwargs):
     "Yield `(index,result)` pairs as `f` applied to each of `items` completes, in completion order"
     import asyncio
     if n_workers < 1: raise ValueError(f'`n_workers` must be >= 1, got {n_workers}')
@@ -201,23 +198,21 @@ async def parallel_async_gen(f, items, *args, n_workers=16, pause=0,
         if pause: await asyncio.sleep(i * pause)
         async with semaphore:
             if stopped: raise asyncio.CancelledError
-            coro = f(item, *args, **kwargs) if is_async else asyncio.to_thread(f, item, *args, **kwargs)
-            try: return i, (await asyncio.wait_for(coro, timeout) if timeout else await coro)
+            try:
+                coro = f(item, *args, **kwargs) if is_async else asyncio.to_thread(f, item, *args, **kwargs)
+                return i, (await asyncio.wait_for(coro, timeout) if timeout else await coro)
             except BaseException as e:
                 if return_exceptions and isinstance(e, Exception): return i, e
-                if cancel_on_exit: stopped = True
+                stopped = True
                 raise
-    tasks = [asyncio.ensure_future(limited_task(i, o)) for i,o in enumerate(items)]
+    tasks = []
     try:
+        for i,o in enumerate(items): tasks.append(asyncio.create_task(limited_task(i,o)))
         for t in asyncio.as_completed(tasks): yield await t
     finally:
-        if cancel_on_exit:
-            stopped = True
-            for t in tasks: t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-        else:
-            raised = sys.exc_info()[1]
-            for t in tasks: t.add_done_callback(partial(_report_exc, skip=raised))
+        stopped = True
+        for t in tasks: t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 # %% #7406c085
 @delegates(parallel_async_gen)
@@ -226,10 +221,10 @@ async def parallel_async_dict(f, items, *args, **kwargs):
     return {i:r async for i,r in parallel_async_gen(f, items, *args, **kwargs)}
 
 # %% #87a80e04
-@delegates(parallel_async_dict, but=['cancel_on_exit'])
-async def parallel_async(f, items, *args, cancel_on_error=False, **kwargs):
+@delegates(parallel_async_dict)
+async def parallel_async(f, items, *args, **kwargs):
     "Applies `f` to `items` in parallel using asyncio and a semaphore to limit concurrency."
-    res = await parallel_async_dict(f, items, *args, cancel_on_exit=cancel_on_error, **kwargs)
+    res = await parallel_async_dict(f, items, *args, **kwargs)
     return L(res[i] for i in range(len(res)))
 
 # %% #6748aa27

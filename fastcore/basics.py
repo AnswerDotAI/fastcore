@@ -70,6 +70,7 @@ from datetime import date,datetime,time
 from uuid import UUID
 from pathlib import PurePath
 from collections import abc
+from abc import ABCMeta, update_abstractmethods
 from types import UnionType
 
 # %% #c377c985
@@ -1227,9 +1228,14 @@ def patch_to(cls, as_prop=False, cls_method=False, set_prop=False, static_method
         orig = '_orig_' + name
         classes = (cls,) if isinstance(cls, type) else tuplify(cls)
         for c in classes:
+            is_abc = isinstance(c, ABCMeta)
             method = _copy_method(f, c, name)
-            if hasattr(c, name) and not hasattr(c, orig): setattr(c, orig, getattr(c, name))
+            if hasattr(c, name) and not hasattr(c, orig):
+                original_method = getattr(c, name)
+                # Abstract aliases would themselves become required methods.
+                if not is_abc or not getattr(original_method, '__isabstractmethod__', False): setattr(c, orig, original_method)
             setattr(c, name, _bind(c, name, method))
+            if is_abc: update_abstractmethods(c)
         return glb.get(name, builtins.__dict__.get(name))
     return _inner
 
